@@ -59,7 +59,7 @@ jobs:
       # CEF 158 (~173 MB) is cached after the first successful run; the key
       # pins the exact distribution fetch_cef.ps1 downloads.
       - name: Cache CEF distribution
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: third_party/cache
           key: cef-158.0.7-g8900448-chromium-158.0.8127.108-windows64
