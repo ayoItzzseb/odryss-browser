@@ -1,0 +1,47 @@
+# Build outputs
+build/
+build-*/
+out/
+
+# CEF distribution is fetched by scripts/fetch_cef.ps1 (or fetch_deps.py)
+third_party/cef/
+third_party/sqlite/
+# Download cache for the fetch scripts (CEF/SQLite archives, ~180 MB)
+third_party/cache/
+
+# Filter lists are fetched by scripts/fetch_filters.ps1
+assets/filters/*.txt
+!assets/filters/ATTRIBUTION.txt
+
+# Brand binaries (logo_*.png, odryss.ico) ARE committed since v0.9.1 so the
+# resource compiler works without Python; regenerate with scripts/make_icons.py
+
+# Generated docs screenshots (captured during verification runs)
+docs/*.png
+
+# Local verification session data
+scripts/tmp/
+
+# Release packages
+dist/
+
+# Compiled UI .js files ARE committed (internal pages need them at runtime
+# even when Node.js is not installed); rebuild with scripts/build_ui.ps1
+
+# User-provided extension folders used for local testing
+extensions/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs and profiles
+*.log
+profile/
+tests/ui/node_modules/

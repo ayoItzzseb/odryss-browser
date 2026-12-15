@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ODRYSS Diagnostics</title>
+  <link rel="stylesheet" href="../shared/tokens.css">
+  <link rel="stylesheet" href="../shared/ipage.css">
+  <script src="../shared/bridge.js"></script>
+  <script src="diagnostics.js" defer></script>
+</head>
+<body>
+  <div class="ipage">
+    <div class="head">
+      <h1>DIAGNOSTICS</h1>
+      <div class="spacer"></div>
+      <button class="btn" id="b-refresh">Refresh</button>
+    </div>
+    <div class="body">
+      <div class="section-title">Versions</div>
+      <div id="versions" class="sub"></div>
+      <div class="section-title">Startup timings</div>
+      <div id="timings" class="sub"></div>
+      <div class="section-title">Processes (live memory)</div>
+      <div id="procs" class="sub"></div>
+      <div class="section-title">Privacy engine</div>
+      <div id="privacy" class="sub"></div>
+      <div class="section-title">GPU and rendering</div>
+      <div class="sub" style="line-height:1.7">
+        Hardware acceleration is controlled in Settings &gt; Performance.
+        Chromium-level GPU details: open
+        <a href="#" id="link-gpu">chrome://gpu</a> (Chrome runtime pages).
+        If GPU initialization fails, ODRYSS falls back to software rendering
+        automatically and logs the reason to the CEF log file.
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,58 @@
+/* ODRYSS design tokens — dark, restrained, orange/purple accents. */
+:root {
+  --bg: #08090D;
+  --bg-2: #101117;
+  --surface: #171923;
+  --border: #252735;
+  --text: #F1F1F5;
+  --text-dim: #9295A5;
+  --accent: #FF8738;
+  --accent-2: #A66BFF;
+  --ok: #65D69A;
+  --warn: #F0BD62;
+  --err: #FF647C;
+
+  --radius: 8px;
+  --radius-sm: 5px;
+  --chrome-h: 76px;
+
+  --font: "Segoe UI", "Inter", "Noto Sans", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Consolas", "JetBrains Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+body.animations-off * {
+  transition: none !important;
+  animation: none !important;
+}
+
+input, button, select, textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+a { color: var(--accent); text-decoration: none; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }

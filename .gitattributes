@@ -1,0 +1,11 @@
+# Keep the repository text-normalised so clones on any OS match.
+# cmd.exe mis-parses LF-only labels in batch files, so those stay CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets
+*.png binary
+*.ico binary
+*.b64 binary
+*.zip binary

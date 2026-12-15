@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ODRYSS Settings</title>
+  <link rel="stylesheet" href="../shared/tokens.css">
+  <link rel="stylesheet" href="../shared/ipage.css">
+  <script src="../shared/bridge.js"></script>
+  <script src="settings.js" defer></script>
+</head>
+<body>
+  <div class="ipage">
+    <div class="head"><h1>SETTINGS</h1></div>
+    <div class="body">
+      <div class="section-title">Appearance</div>
+      <div class="list-row">
+        <label for="s-animations">Interface animations</label>
+        <div class="spacer sub"></div>
+        <select id="s-animations">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-bookmarkbar">Show bookmarks bar</label>
+        <div class="spacer sub"></div>
+        <select id="s-bookmarkbar">
+          <option value="1">Show</option>
+          <option value="0">Hide</option>
+        </select>
+      </div>
+
+      <div class="section-title">Performance</div>
+      <div class="list-row">
+        <label for="s-hwaccel">Hardware acceleration (restart to apply)</label>
+        <div class="spacer sub"></div>
+        <select id="s-hwaccel">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-sleep">Sleep inactive tabs automatically</label>
+        <div class="spacer sub"></div>
+        <select id="s-sleep">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-sleepmin">Sleep after</label>
+        <div class="spacer sub"></div>
+        <select id="s-sleepmin">
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="180">3 hours</option>
+        </select>
+      </div>
+
+      <div class="section-title">Privacy and security</div>
+      <div class="list-row">
+        <label for="s-adblock">Ad and tracker blocking</label>
+        <div class="spacer sub"></div>
+        <select id="s-adblock">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-history">Record browsing history</label>
+        <div class="spacer sub"></div>
+        <select id="s-history">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-retention">Keep history for</label>
+        <div class="spacer sub"></div>
+        <select id="s-retention">
+          <option value="30">30 days</option>
+          <option value="90">90 days</option>
+          <option value="180">180 days</option>
+          <option value="365">1 year</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <button class="btn danger" id="b-cleardata">Clear browsing data&#8230;</button>
+        <span class="sub" id="clear-result"></span>
+      </div>
+      <div class="list-row" id="allowlist-box">
+        <span class="sub">Per-site allowlist (blocking disabled on these sites):
+          <div id="allowlist"></div>
+        </span>
+      </div>
+
+      <div class="section-title">Search</div>
+      <div class="list-row">
+        <label for="s-engine">Default search engine</label>
+        <div class="spacer sub"></div>
+        <select id="s-engine">
+          <option value="google">Google</option>
+          <option value="duckduckgo">DuckDuckGo</option>
+          <option value="bing">Bing</option>
+          <option value="startpage">Startpage</option>
+          <option value="ecosia">Ecosia</option>
+          <option value="brave">Brave Search</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-suggest">Search suggestions in the address bar</label>
+        <div class="spacer sub"></div>
+        <select id="s-suggest">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+
+      <div class="section-title">Downloads</div>
+      <div class="list-row">
+        <label for="s-dldir">Download directory</label>
+        <input type="text" id="s-dldir" style="flex:1" placeholder="OS default">
+      </div>
+      <div class="list-row">
+        <label for="s-askwhere">Ask where to save each file</label>
+        <div class="spacer sub"></div>
+        <select id="s-askwhere">
+          <option value="1">Ask every time</option>
+          <option value="0">Save to the download directory</option>
+        </select>
+      </div>
+
+      <div class="section-title">Session</div>
+      <div class="list-row">
+        <label for="s-restore">Restore tabs from the last session at startup</label>
+        <div class="spacer sub"></div>
+        <select id="s-restore">
+          <option value="1">Enabled</option>
+          <option value="0">Start with the start page</option>
+        </select>
+      </div>
+
+      <div class="section-title">Updates</div>
+      <div class="list-row">
+        <label for="s-upchannel">Update channel</label>
+        <div class="spacer sub"></div>
+        <select id="s-upchannel">
+          <option value="stable">Stable</option>
+          <option value="beta">Beta (early builds)</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-upautocheck">Check for updates automatically</label>
+        <div class="spacer sub"></div>
+        <select id="s-upautocheck">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-upautodl">Download updates automatically</label>
+        <div class="spacer sub"></div>
+        <select id="s-upautodl">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-upnotify">Show a banner when an update is available</label>
+        <div class="spacer sub"></div>
+        <select id="s-upnotify">
+          <option value="1">Enabled</option>
+          <option value="0">Disabled</option>
+        </select>
+      </div>
+
+      <div class="section-title">About ODRYSS</div>
+      <div class="about-box">
+        <div class="about-line">
+          <span id="about-version">ODRYSS</span>
+          <span class="sub" id="about-channel"></span>
+        </div>
+        <div class="sub" id="about-lastcheck">Never checked for updates</div>
+        <div class="sub up-ok" id="about-complete" hidden></div>
+        <div id="update-panel"></div>
+        <div class="about-actions">
+          <button class="btn" id="b-checkupdates">Check for updates</button>
+          <button class="btn" id="b-releases">Open releases page</button>
+        </div>
+        <div class="sub">Updates are downloaded from the official GitHub releases
+          of this build's repository and are verified against their SHA-256
+          checksum before anything is installed. See docs/UPDATE_SECURITY.md.</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

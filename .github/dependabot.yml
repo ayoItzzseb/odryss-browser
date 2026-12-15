@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # GitHub Actions used by the workflows in .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    reviewers:
+      - "ayoItzzseb"
+    commit-message:
+      prefix: "ci"
+
+  # CEF and SQLite are pinned distributions fetched by scripts (see
+  # scripts/fetch_cef.ps1 / fetch_deps.ps1). Their updates are intentional,
+  # reviewed pins rather than automated dependency bumps, because both
+  # affect the security boundary of the browser.

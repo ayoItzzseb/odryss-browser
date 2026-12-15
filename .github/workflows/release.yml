@@ -1,0 +1,160 @@
+# ============================================================================
+# ODRYSS - official release pipeline (Windows x64).
+#
+# Triggered ONLY by version tags (v1.2.3 / v1.2.3-beta.1). Ordinary commits
+# never produce a release: the workflow builds a DRAFT release with the
+# package, checksums and update manifest attached. You review it and press
+# "Publish" - only a PUBLISHED release is visible to the updater API.
+#
+# What it does:
+#   1. builds ODRYSS on a clean Windows runner (VS 2022 toolchain there);
+#   2. runs the unit tests - a failing test aborts the release;
+#   3. packages the portable build (package.ps1, includes apply_update.ps1);
+#   4. zips it as odryss-windows-x64-<tag>.zip, writes checksums.txt;
+#   5. generates update-manifest.json (SHA-256 of the exact zip bytes);
+#   6. creates a draft GitHub release with those three assets.
+#
+# No repository secrets are required (the default GITHUB_TOKEN is used for
+# the draft release; the updater client itself never authenticates).
+#
+# Publishing a release: see docs/RELEASING.md.
+# ============================================================================
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive version/tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-beta\.\d+)?$') {
+            throw "unsupported tag format: $tag"
+          }
+          $version = $tag.Substring(1)
+          $beta = ($tag -like "*-beta.*")
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "channel=$(if ($beta) { 'beta' } else { 'stable' })" >> $env:GITHUB_OUTPUT
+          "prerelease=$(if ($beta) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+          "zip=odryss-windows-x64-$tag.zip" >> $env:GITHUB_OUTPUT
+          "repo=${{ github.repository }}" >> $env:GITHUB_OUTPUT
+
+      # CEF 158 (~173 MB) is cached after the first successful run; the key
+      # pins the exact distribution fetch_cef.ps1 downloads.
+      - name: Cache CEF distribution
+        uses: actions/cache@v4
+        with:
+          path: third_party/cache
+          key: cef-158.0.7-g8900448-chromium-158.0.8127.108-windows64
+          restore-keys: cef-158.0.7
+
+      - name: Fetch CEF
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch_cef.ps1
+
+      - name: Fetch dependencies (SQLite, filter lists, UI build)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch_deps.ps1
+
+      - name: Build (Release, x64)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Config Release
+
+      - name: Run unit tests
+        shell: powershell
+        run: |
+          $exe = "build\Release\odryss_tests.exe"
+          if (-not (Test-Path $exe)) { throw "odryss_tests.exe missing - build did not produce the test binary" }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { throw "unit tests failed (exit $LASTEXITCODE) - release aborted" }
+
+      - name: Package
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Config Release -Out dist\package
+
+      - name: Create update zip + checksums + manifest
+        shell: powershell
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          ZIPNAME: ${{ steps.meta.outputs.zip }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:TAG; $version = $env:VERSION; $channel = $env:CHANNEL
+          $zipName = $env:ZIPNAME
+          $pkgDir = "dist\package"
+
+          # Package layout sanity before zipping.
+          foreach ($f in @("odryss.exe", "libcef.dll", "resources.pak",
+                           "ui\start\index.html", "apply_update.ps1",
+                           "version.txt")) {
+            if (-not (Test-Path (Join-Path $pkgDir $f))) {
+              throw "package is missing $f"
+            }
+          }
+          if ((Get-Content (Join-Path $pkgDir "version.txt") -Raw).Trim() -ne $version) {
+            throw "version.txt does not match the release tag ($tag)"
+          }
+
+          # Zip the package directory (root-relative entries so extraction
+          # produces the app files directly).
+          Compress-Archive -Path "$pkgDir\*" -DestinationPath "dist\$zipName" -Force
+
+          # checksums.txt (SHA256SUMS convention: <hash>  <filename>).
+          $hash = (Get-FileHash -Path "dist\$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $line = "$hash  $zipName"
+          [System.IO.File]::WriteAllText("dist\checksums.txt", $line + [Environment]::NewLine,
+              (New-Object System.Text.UTF8Encoding($false)))
+
+          # Release notes from the tag's commit message (BOM-free UTF-8).
+          $notes = (git log -1 --format=%B $tag | Out-String).Trim()
+          if (-not $notes) { $notes = "ODRYSS $version" }
+          [System.IO.File]::WriteAllText("dist\notes.txt", $notes + [Environment]::NewLine,
+              (New-Object System.Text.UTF8Encoding($false)))
+
+          # Update manifest.
+          $repoSlug = "$env:GITHUB_REPOSITORY"   # owner/name
+          $owner = $repoSlug.Substring(0, $repoSlug.IndexOf('/'))
+          $name = $repoSlug.Substring($repoSlug.IndexOf('/') + 1)
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make_update_manifest.ps1 `
+            -Version $version -Tag $tag `
+            -RepoOwner $owner -RepoName $name `
+            -ZipPath "dist\$zipName" -Channel $channel `
+            -NotesFile dist\notes.txt -OutFile dist\update-manifest.json
+
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Create draft GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $tag = $env:TAG
+          $zip = "${{ steps.meta.outputs.zip }}"
+          $prerelease = "${{ steps.meta.outputs.prerelease }}" -eq "true"
+          $args = @("release", "create", $tag,
+            "--draft", "--title", "ODRYSS $tag",
+            "--notes-file", "dist/notes.txt",
+            "dist/$zip", "dist/checksums.txt", "dist/update-manifest.json")
+          if ($prerelease) { $args += "--prerelease" }
+          gh @args
+          Write-Host "DRAFT release created for $tag. Publish it in the GitHub UI to ship it to all ODRYSS installations."

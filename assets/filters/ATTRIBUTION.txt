@@ -1,0 +1,15 @@
+﻿EasyList / EasyPrivacy attribution
+==================================
+
+The filter lists in this directory are downloaded at build time from
+https://easylist.to/ and are Copyright (C) The EasyList authors.
+
+License: Creative Commons Attribution-ShareAlike 3.0 Unported and/or
+GNU General Public License (dual licensed by the EasyList authors).
+https://easylist.to/pages/licence.html
+
+Required attribution when redistributed:
+  "The EasyList authors (https://easylist.to/)"
+
+EasyList:    https://easylist.to/easylist/easylist.txt
+EasyPrivacy: https://easylist.to/easylist/easyprivacy.txt

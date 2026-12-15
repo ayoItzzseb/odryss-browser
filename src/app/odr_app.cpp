@@ -1,0 +1,148 @@
+// ODRYSS - CefApp implementation.
+#include "app/odr_app.h"
+
+#include <algorithm>
+#include <ctime>
+
+#include "app/app_context.h"
+#include "cef/main_window.h"
+#include "cef/odr_scheme.h"
+#include "cef/window_manager.h"
+#include "extensions/extension_manager.h"
+#include "include/cef_command_line.h"
+#include "include/cef_task.h"
+#include "include/wrapper/cef_message_router.h"
+#include "settings/settings_service.h"
+#include "update/update_service.h"
+#include "util/cef_task_util.h"
+#include "util/log.h"
+
+namespace odr {
+
+namespace {
+
+int64_t NowMs() { return static_cast<int64_t>(std::time(nullptr)) * 1000; }
+
+}  // namespace
+
+OdryssApp::OdryssApp() {
+  CefMessageRouterConfig config;
+  config.js_query_function = "odryssQuery";
+  config.js_cancel_function = "odryssQueryCancel";
+  renderer_router_ = CefMessageRouterRendererSide::Create(config);
+}
+
+void OdryssApp::OnBeforeCommandLineProcessing(
+    const CefString& process_type, CefRefPtr<CefCommandLine> command_line) {
+  ODRLOG_INFO("cmdline: process_type='%s' pid=%d", process_type.ToString().c_str(),
+              static_cast<int>(getpid()));
+  if (!process_type.empty()) {
+    return;  // Only tune the browser process.
+  }
+  auto ctx = AppContext::TryInstance();
+
+  // Hardware acceleration toggle (setting; verified on the diagnostics page).
+  if (ctx && !ctx->settings()->GetBool(SettingsService::kHardwareAccel, true)) {
+    command_line->AppendSwitch("disable-gpu");
+    command_line->AppendSwitch("disable-gpu-compositing");
+    ODRLOG_INFO("startup: hardware acceleration disabled by settings");
+  }
+
+  // Extensions are loaded via Chromium's native switch (EXTENSIONS.md).
+  if (ctx) {
+    std::string load = ctx->extensions()->CommandLineValue();
+    if (!load.empty()) {
+      command_line->AppendSwitchWithValue("load-extension", load);
+      ODRLOG_INFO("startup: requesting %d extension folder(s) via --load-extension",
+                  static_cast<int>(std::count(load.begin(), load.end(), ',')) + 1);
+    }
+  }
+}
+
+void OdryssApp::OnRegisterCustomSchemes(
+    CefRawPtr<CefSchemeRegistrar> registrar) {
+  // Standard + secure; internal pages behave like https origins. LOCAL,
+  // CORS and FETCH options keep the chrome bootstrap's loader happy.
+  bool added = registrar->AddCustomScheme(
+      "odrss",
+      CEF_SCHEME_OPTION_STANDARD | CEF_SCHEME_OPTION_SECURE |
+          CEF_SCHEME_OPTION_LOCAL | CEF_SCHEME_OPTION_CORS_ENABLED |
+          CEF_SCHEME_OPTION_FETCH_ENABLED);
+  ODRLOG_INFO("schemes: odrss registration %s in pid %d",
+              added ? "OK" : "FAILED", static_cast<int>(getpid()));
+}
+
+void OdryssApp::OnContextInitialized() {
+  auto& timings = AppContext::instance().timings();
+  timings.cef_init_end_ms = NowMs();
+  ODRLOG_INFO("startup: CEF initialized");
+
+  RegisterOdryssScheme();
+
+  // Broadcast sink: chrome UI surfaces of all windows.
+  AppContext::instance().events().SetSink([](const std::string& payload) {
+    if (AppContext::TryInstance() && AppContext::instance().windows()) {
+      AppContext::instance().windows()->BroadcastToChromeUI(payload);
+    }
+  });
+
+  // Background work (filter lists) off the UI thread.
+  PostToUIThread([]() {
+    if (AppContext::TryInstance()) {
+      AppContext::instance().LoadBackgroundData();
+    }
+  });
+
+  // Update system: confirm a freshly applied update started cleanly, then
+  // run the automatic update check on a self-rescheduling timer (15s after
+  // launch, then every 6 hours; the service additionally throttles itself).
+  update::UpdateService::NoteHealthyStartup();
+  struct UpdateRepeater {
+    static void Tick() {
+      if (!AppContext::TryInstance()) return;
+      AppContext::instance().updates()->CheckNow(false);
+      PostToUIThreadDelayed(&UpdateRepeater::Tick, 6LL * 60 * 60 * 1000);
+    }
+  };
+  PostToUIThreadDelayed(&UpdateRepeater::Tick, 15000);
+
+  // Periodic sleep-policy timer (self-rescheduling).
+  struct SleepRepeater {
+    static void Tick() {
+      if (!AppContext::TryInstance()) return;
+      for (MainWindow* w : AppContext::instance().windows()->Windows()) {
+        w->tabs()->EvaluateAutoSleep();
+      }
+      PostToUIThreadDelayed(&SleepRepeater::Tick, 30000);
+    }
+  };
+  PostToUIThreadDelayed(&SleepRepeater::Tick, 30000);
+
+  // First window. Restore the previous session when enabled.
+  bool restore = AppContext::instance().settings()->GetBool(
+      SettingsService::kRestoreSession, true);
+  AppContext::instance().windows()->CreateMainWindow(
+      AppContext::instance().InternalPageUrl("start"), false, restore);
+}
+
+void OdryssApp::OnBeforeChildProcessLaunch(
+    CefRefPtr<CefCommandLine> command_line) {
+  // Subprocesses inherit everything they need; logging kept quiet there.
+}
+
+void OdryssApp::OnContextCreated(CefRefPtr<CefBrowser> browser,
+                                 CefRefPtr<CefFrame> frame,
+                                 CefRefPtr<CefV8Context> context) {
+  // Renderer-side message router for internal pages.
+  renderer_router_->OnContextCreated(browser, frame, context);
+}
+
+bool OdryssApp::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
+                                         CefRefPtr<CefFrame> frame,
+                                         CefProcessId target_process,
+                                         CefRefPtr<CefProcessMessage> message) {
+  return renderer_router_->OnProcessMessageReceived(browser, frame,
+                                                    target_process, message);
+}
+
+}  // namespace odr

@@ -1,0 +1,8 @@
+{
+  "name": "odryss-ui-tests",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Headless regression tests for the compiled ODRYSS internal pages (ui/**/*.js). Run: npm install && npm test",
+  "scripts": { "test": "node --test ui.test.mjs" },
+  "devDependencies": { "jsdom": "24.1.3" }
+}

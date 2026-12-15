@@ -1,0 +1,53 @@
+/* ODRYSS omnibox suggestion popup. The overlay BrowserView hosting this page
+   is translucent, so the body stays transparent and the panel paints itself. */
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+#suggest-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  max-height: 208px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.suggest-item {
+  padding: 7px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: 13px;
+}
+.suggest-item:hover, .suggest-item.sel { background: var(--bg-2); color: var(--accent); }
+
+#menu-list {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  padding: 4px;
+  box-sizing: border-box;
+  max-height: 100vh;
+  overflow-y: auto;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 13px;
+}
+.menu-item:hover { background: var(--bg-2); }
+.menu-item .accel { margin-left: auto; color: var(--text-dim); font-size: 11px; }
+.menu-sep { height: 1px; background: var(--border); margin: 4px 8px; }

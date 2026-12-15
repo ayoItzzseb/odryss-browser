@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- ODRYSS brand mark: orange ring, purple core, orange orbit node -->
+  <rect width="512" height="512" rx="96" fill="#08090D"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#FF8738" stroke-width="28"/>
+  <circle cx="256" cy="256" r="64" fill="#A66BFF"/>
+  <circle cx="381" cy="158" r="30" fill="#FF8738"/>
+</svg>

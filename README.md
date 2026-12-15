@@ -1,0 +1,165 @@
+<p align="center">
+  <img src="assets/branding/logo_512.png" alt="ODRYSS" width="128">
+</p>
+
+<h1 align="center">ODRYSS</h1>
+
+<p align="center">
+  <strong>A desktop web browser for Windows and Linux, built on C++ and the Chromium Embedded Framework.</strong><br>
+  Dark. Fast. Controlled.
+</p>
+
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.10-ff8738?style=flat-square">
+  <img alt="Engine" src="https://img.shields.io/badge/engine-CEF%20158-4a9eff?style=flat-square">
+  <img alt="Language" src="https://img.shields.io/badge/C%2B%2B-17-00599c?style=flat-square">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-2ea043?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/license-BSD--3--Clause-8957e5?style=flat-square">
+</p>
+
+---
+
+## Overview
+
+ODRYSS is a working desktop browser, not a mockup. It runs on the real
+Chromium engine through CEF, draws its own dark interface in HTML/CSS, and
+keeps a native C++ layer for everything a browser has to do itself: windows,
+tabs, downloads, privacy filtering, updates and crash-safe storage.
+
+The design goal is a browser that stays small and predictable: a frameless
+native window, one Chromium view per tab, a hand-written UI instead of a
+Chromium fork, and no telemetry.
+
+## Features
+
+| Area | What you get |
+| --- | --- |
+| Engine | CEF 158.0.7 / Chromium 158.0.8127.108, GPU compositing, sandboxed subprocesses |
+| Interface | Custom dark UI (HTML/CSS/TypeScript) inside a frameless `CefWindow`; drag the title strip, double-click it to maximize |
+| Tabs | Multiple tabs with sleeping (unloads idle tabs, audio/download aware), restore, duplicate, reopen closed |
+| Privacy | Native EasyList/EasyPrivacy ad and tracker blocking (113k+ rules), per-site allowlist, permission prompts, tracker counter |
+| Data | SQLite (WAL) for bookmarks, history, downloads, sessions and settings; no data leaves the machine |
+| Downloads | Manager with pause/resume, progress and open/reveal |
+| Extensions | Loads unpacked MV2/MV3 folders through Chromium's `--load-extension` (subset — see [docs/EXTENSIONS.md](docs/EXTENSIONS.md)) |
+| Private windows | Separate request context with an in-memory-free cache path |
+| Updates | Signed-manifest, SHA-256-verified, URL-allowlisted self-update with backup, health check and automatic rollback |
+| Diagnostics | `odrss://diagnostics` with live process memory; `odrss://about`, `settings`, `history`, `downloads`, `bookmarks` |
+
+## Quick start (Windows)
+
+Requirements: **Windows 10/11 x64** and **Visual Studio 2022 or 2026 Community**
+with the **Desktop development with C++** workload (~8 GB). Everything else is
+downloaded by the build script.
+
+**One click:**
+
+1. Double-click **`START-HERE.bat`**.
+
+That script checks every prerequisite with plain-language fixes, downloads CEF
+(~181 MB, resumable), SQLite and the filter lists, builds the UI, compiles the
+browser, runs the unit tests and offers to launch it. A full log is written to
+`build\bootstrap.log`.
+
+**Manual path** (from the repository root):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\check_env.ps1
+powershell -ExecutionPolicy Bypass -File scripts\fetch_cef.ps1
+powershell -ExecutionPolicy Bypass -File scripts\fetch_deps.ps1
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Config Release
+.\build\Release\odryss_tests.exe
+.\build\Release\odryss.exe
+```
+
+The build produces `build\Release\odryss.exe` (the CEF bootstrap launcher) and
+`build\Release\odryss.dll` (the browser itself, loaded in the same process).
+
+## Build (Linux)
+
+Same source tree, CMake only:
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+ctest --test-dir build --output-on-failure
+./build/odryss --no-sandbox
+```
+
+A desktop session (or Xvfb) is required; see
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md) for the known differences.
+
+## Repository layout
+
+```
+src/
+  app/        process entry points (Windows bootstrap, Linux main)
+  bridge/     JS <-> C++ bridge API (tabs, window, nav, settings, ...)
+  cef/        CefClient handlers, MainWindow, TabManager, WindowManager
+  platform/   paths, process stats, native window drag (win/linux)
+  privacy/    filter-list engine and per-site allowlist
+  storage/    SQLite database, bookmarks, history, downloads, sessions
+  update/     update config, manifest parsing, verification, installer
+  util/       JSON, logging, strings, embedded loopback HTTP server
+ui/           HTML/CSS/TypeScript for the chrome and every internal page
+assets/       branding (logo, icon) + filter-list attribution
+resources/    Windows resource script, manifest, icon
+scripts/      one-click bootstrap, fetch/build/package helpers, update tools
+tests/        unit tests (C++, 58 cases) and UI/script harnesses
+docs/         architecture, build, security, release and limitation docs
+third_party/  fetched by scripts/ (CEF, SQLite) - not committed
+```
+
+CEF, SQLite and the filter lists are **not** committed: `scripts/fetch_cef.ps1`,
+`scripts/fetch_deps.ps1` and `scripts/fetch_filters.ps1` download them, and the
+build does not start without them.
+
+## Tests
+
+```powershell
+.\build\Release\odryss_tests.exe
+```
+
+58 unit tests covering URL handling, the update manifest/selector/URL
+allow-list, semver ordering, JSON escapes, the privacy rule engine and config
+defaults. They run in CI on every push (`.github/workflows/build.yml`).
+
+## Documentation
+
+| Document | Content |
+| --- | --- |
+| [docs/BUILD.md](docs/BUILD.md) | Full build instructions and troubleshooting |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, process model, window/UI layer, bridge |
+| [docs/SECURITY.md](docs/SECURITY.md) | Sandbox, security boundaries, privacy design |
+| [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | Extension support: what works, what does not |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Benchmark procedure and measured results |
+| [docs/AUTO_UPDATER.md](docs/AUTO_UPDATER.md) · [docs/UPDATE_SECURITY.md](docs/UPDATE_SECURITY.md) | Update system and its threat model |
+| [docs/RELEASING.md](docs/RELEASING.md) | Cutting a release (tag → draft → publish) |
+| [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Known gaps, honestly listed |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Common build and runtime problems |
+| [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) | What changed in each version |
+
+## Status
+
+Version **0.9.10**. The browser launches, renders sites with Chromium 158,
+handles multiple tabs, persists data, blocks ads/trackers and installs its own
+updates. Known gaps are tracked in [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
+rather than hidden — extension support is a subset of Chromium's, and Linux is
+maintained but less exercised than Windows.
+
+## Security
+
+The CEF sandbox is always on (`--no-sandbox` is only used for the Linux
+development run). Report vulnerabilities as described in
+[SECURITY.md](SECURITY.md), not in a public issue.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Build, run the tests, and keep changes
+consistent with the surrounding code.
+
+## License
+
+ODRYSS is released under the **BSD 3-Clause License** — see [LICENSE](LICENSE).
+Third-party components keep their own licenses: CEF/Chromium (BSD), SQLite
+(public domain), EasyList/EasyPrivacy (CC BY-SA/GPL, see
+`assets/filters/ATTRIBUTION.txt`).

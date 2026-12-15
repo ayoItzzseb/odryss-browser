@@ -1,0 +1,53 @@
+# ODRYSS - CodeQL static analysis.
+#
+# NOTE: CodeQL on PRIVATE repositories requires GitHub Advanced Security
+# (GHAS). This workflow is manual-trigger only so it never fails CI on
+# repositories without GHAS. If your plan includes Advanced Security, enable
+# it and run this workflow from the Actions tab. Otherwise, the equivalent
+# local check is building with warnings-as-errors (the CMake configuration
+# already enables -Werror for GCC) and the secret-pattern scans documented
+# in docs/BUILD.md.
+name: codeql
+
+on:
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build-time Python tools
+        run: pip install pillow
+
+      - name: Fetch CEF
+        shell: pwsh
+        run: powershell -File scripts/fetch_cef.ps1
+
+      - name: Fetch SQLite + filters
+        shell: pwsh
+        run: powershell -File scripts/fetch_deps.ps1
+
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: cpp
+          queries: security-extended
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build (CodeQL traces the compile)
+        shell: pwsh
+        run: cmake --build build --config Release
+
+      - uses: github/codeql-action/analyze@v3
