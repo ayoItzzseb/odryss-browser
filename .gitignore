@@ -28,8 +28,9 @@ dist/
 # Compiled UI .js files ARE committed (internal pages need them at runtime
 # even when Node.js is not installed); rebuild with scripts/build_ui.ps1
 
-# User-provided extension folders used for local testing
-extensions/
+# User-provided extension folders used for local testing (root only - the
+# ui/extensions page below must stay tracked)
+/extensions/
 
 # IDE
 .vs/

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ODRYSS Extensions</title>
+  <link rel="stylesheet" href="../shared/tokens.css">
+  <link rel="stylesheet" href="../shared/ipage.css">
+  <link rel="stylesheet" href="extensions.css">
+  <script src="../shared/bridge.js"></script>
+  <script src="extensions.js" defer></script>
+</head>
+<body>
+  <div class="ipage">
+    <div class="head"><h1>EXTENSIONS</h1></div>
+    <div class="body">
+      <div class="section-title">Installed</div>
+      <div id="ext-list"></div>
+      <div class="empty" id="ext-empty">No extensions installed.
+        Unpacked MV2/MV3 folders can be loaded below (see docs/EXTENSIONS.md).</div>
+
+      <div class="section-title">Load unpacked extension</div>
+      <div class="list-row">
+        <input type="text" id="i-path" style="flex:1"
+               placeholder="Absolute path to the extension folder (contains manifest.json)">
+        <button class="btn" id="b-import">Load</button>
+        <span class="sub" id="import-result"></span>
+      </div>
+      <div class="list-row">
+        <span class="sub">Extensions restart with the browser via the --load-extension
+          switch; they run with Chromium's normal extension sandbox.</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
