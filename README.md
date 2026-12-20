@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.10-ff8738?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.11-ff8738?style=flat-square">
   <img alt="Engine" src="https://img.shields.io/badge/engine-CEF%20158-4a9eff?style=flat-square">
   <img alt="Language" src="https://img.shields.io/badge/C%2B%2B-17-00599c?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-2ea043?style=flat-square">
@@ -37,13 +37,15 @@ Chromium fork, and no telemetry.
 | Engine | CEF 158.0.7 / Chromium 158.0.8127.108, GPU compositing, sandboxed subprocesses |
 | Interface | Custom dark UI (HTML/CSS/TypeScript) inside a frameless `CefWindow`; drag the title strip, double-click it to maximize |
 | Tabs | Multiple tabs with sleeping (unloads idle tabs, audio/download aware), restore, duplicate, reopen closed |
+| Browsing | Find in page (`Ctrl+F`: highlights all matches, match counter, Enter/Shift+Enter, Esc), per-site zoom (`Ctrl+Plus`/`Ctrl+Minus`/`Ctrl+0`, 25–500 %, remembered per host) |
 | Privacy | Native EasyList/EasyPrivacy ad and tracker blocking (113k+ rules), per-site allowlist, permission prompts, tracker counter |
 | Data | SQLite (WAL) for bookmarks, history, downloads, sessions and settings; no data leaves the machine |
 | Downloads | Manager with pause/resume, progress and open/reveal |
 | Extensions | Loads unpacked MV2/MV3 folders through Chromium's `--load-extension` (subset — see [docs/EXTENSIONS.md](docs/EXTENSIONS.md)) |
 | Private windows | Separate request context with an in-memory-free cache path |
-| Updates | Signed-manifest, SHA-256-verified, URL-allowlisted self-update with backup, health check and automatic rollback |
-| Diagnostics | `odrss://diagnostics` with live process memory; `odrss://about`, `settings`, `history`, `downloads`, `bookmarks` |
+| Updates | **Ed25519-signed manifests** (pinned public key; signature checked before parsing), SHA-256-verified package, URL-allowlisted, with backup, health check and automatic rollback |
+| Crash safety | Crash handler writes a minidump + crash record; an unclean shutdown is detected via a running marker, the session is restored even if restore is off, and the UI says so |
+| Diagnostics | `odrss://diagnostics` with live process memory and the last crash record; `odrss://about`, `settings`, `history`, `downloads`, `bookmarks` |
 
 ## Quick start (Windows)
 
@@ -93,25 +95,30 @@ A desktop session (or Xvfb) is required; see
 ```
 src/
   app/        process entry points (Windows bootstrap, Linux main)
-  bridge/     JS <-> C++ bridge API (tabs, window, nav, settings, ...)
+  bridge/     JS <-> C++ bridge API (tabs, window, nav, find, zoom, settings, ...)
   cef/        CefClient handlers, MainWindow, TabManager, WindowManager
-  platform/   paths, process stats, native window drag (win/linux)
+  navigation/ omnibox classification, search engines, per-site zoom math
+  platform/   paths, process stats, window drag, crash handler (win/linux)
   privacy/    filter-list engine and per-site allowlist
   storage/    SQLite database, bookmarks, history, downloads, sessions
-  update/     update config, manifest parsing, verification, installer
+  update/     update config, signed manifest parsing, Ed25519, verification, installer
   util/       JSON, logging, strings, embedded loopback HTTP server
+  tools/      odryss_sign (Ed25519 keygen/sign/verify), odryss_update_probe
 ui/           HTML/CSS/TypeScript for the chrome and every internal page
-assets/       branding (logo, icon) + filter-list attribution
+assets/       branding (logo, icon), filter-list attribution, third-party notices
 resources/    Windows resource script, manifest, icon
-scripts/      one-click bootstrap, fetch/build/package helpers, update tools
-tests/        unit tests (C++, 58 cases) and UI/script harnesses
+scripts/      one-click bootstrap, fetch/build/package helpers, update tools,
+              test-updater.ps1 and test-crash.ps1 end-to-end tests
+tests/        unit tests (C++, 67 cases) and UI/script harnesses
 docs/         architecture, build, security, release and limitation docs
-third_party/  fetched by scripts/ (CEF, SQLite) - not committed
+third_party/  tweetnacl/ vendored (public domain, committed);
+              cef/ and sqlite/ fetched by scripts - not committed
 ```
 
 CEF, SQLite and the filter lists are **not** committed: `scripts/fetch_cef.ps1`,
 `scripts/fetch_deps.ps1` and `scripts/fetch_filters.ps1` download them, and the
-build does not start without them.
+build does not start without them. TweetNaCl is small enough to be vendored
+directly in `third_party/tweetnacl/` (see its `README.md` for provenance).
 
 ## Tests
 
@@ -119,9 +126,26 @@ build does not start without them.
 .\build\Release\odryss_tests.exe
 ```
 
-58 unit tests covering URL handling, the update manifest/selector/URL
-allow-list, semver ordering, JSON escapes, the privacy rule engine and config
-defaults. They run in CI on every push (`.github/workflows/build.yml`).
+67 unit tests covering URL handling, the update manifest/selector/URL
+allow-list, Ed25519 signatures, semver ordering, JSON escapes, the privacy rule
+engine, zoom math and config defaults. They run in CI on every push
+(`.github/workflows/build.yml`).
+
+Two end-to-end tests drive the real built browser on Windows:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
+```
+
+- **test-updater.ps1** (offline, 22 checks): builds a throwaway signing key,
+  a real signed release and a loopback GitHub-API stand-in; verifies a good
+  signature is accepted, tampered/unsigned/wrong-key manifests are rejected,
+  and runs the real `apply_update.ps1` swap, relaunch and health check.
+- **test-crash.ps1** (21 checks): deliberately crashes the browser
+  (`ODRYSS_TEST_CRASH`), checks the crash record + minidump + running marker,
+  verifies the next start force-restores the session and shows the one-time
+  notice, then checks clean shutdown removes the marker.
 
 ## Documentation
 
@@ -132,19 +156,21 @@ defaults. They run in CI on every push (`.github/workflows/build.yml`).
 | [docs/SECURITY.md](docs/SECURITY.md) | Sandbox, security boundaries, privacy design |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | Extension support: what works, what does not |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Benchmark procedure and measured results |
-| [docs/AUTO_UPDATER.md](docs/AUTO_UPDATER.md) · [docs/UPDATE_SECURITY.md](docs/UPDATE_SECURITY.md) | Update system and its threat model |
-| [docs/RELEASING.md](docs/RELEASING.md) | Cutting a release (tag → draft → publish) |
+| [docs/AUTO_UPDATER.md](docs/AUTO_UPDATER.md) · [docs/UPDATE_SECURITY.md](docs/UPDATE_SECURITY.md) | Update system, signed manifests (Ed25519), offline test harness, threat model |
+| [docs/RELEASING.md](docs/RELEASING.md) | Cutting a release (signing key secret, tag → draft → publish) |
 | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | Known gaps, honestly listed |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Common build and runtime problems |
 | [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) | What changed in each version |
 
 ## Status
 
-Version **0.9.10**. The browser launches, renders sites with Chromium 158,
-handles multiple tabs, persists data, blocks ads/trackers and installs its own
-updates. Known gaps are tracked in [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
-rather than hidden — extension support is a subset of Chromium's, and Linux is
-maintained but less exercised than Windows.
+Version **0.9.11**. The browser launches, renders sites with Chromium 158,
+handles multiple tabs, finds text in pages, remembers per-site zoom, persists
+data, blocks ads/trackers, survives crashes without losing the session, and
+installs its own Ed25519-signed updates. Known gaps are tracked in
+[docs/LIMITATIONS.md](docs/LIMITATIONS.md) rather than hidden — extension
+support is a subset of Chromium's, and Linux is maintained but less exercised
+than Windows.
 
 ## Security
 
@@ -162,4 +188,7 @@ consistent with the surrounding code.
 ODRYSS is released under the **BSD 3-Clause License** — see [LICENSE](LICENSE).
 Third-party components keep their own licenses: CEF/Chromium (BSD), SQLite
 (public domain), EasyList/EasyPrivacy (CC BY-SA/GPL, see
-`assets/filters/ATTRIBUTION.txt`).
+`assets/filters/ATTRIBUTION.txt`), TweetNaCl (public domain — see
+`third_party/tweetnacl/README.md`) and the build-time TypeScript compiler
+(Apache 2.0). The full list is in
+[`assets/licenses/THIRD_PARTY_NOTICES.txt`](assets/licenses/THIRD_PARTY_NOTICES.txt).

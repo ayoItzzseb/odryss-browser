@@ -28,6 +28,7 @@
 #include "include/cef_command_line.h"
 #include "include/cef_sandbox_win.h"
 #include "include/cef_version.h"
+#include "platform/crash_handler.h"
 #include "platform/paths.h"
 #include "util/log.h"
 #include "util/strings.h"
@@ -93,6 +94,10 @@ int RunOdryss(HINSTANCE hInstance, void* sandbox_info) {
                    odr::LogLevel::kInfo);
   ODRLOG_INFO("startup: ODRYSS %s (CEF %s)", ODRYSS_VERSION, CEF_VERSION);
 
+  // Crash handler + unclean-shutdown marker (browser process only; every
+  // subprocess returned from CefExecuteProcess above).
+  odr::crash::InstallCrashHandler(odr::GetLogsDir());
+
   CefSettings settings;
   settings.multi_threaded_message_loop = false;
   settings.no_sandbox = false;  // SECURITY: sandbox always on.
@@ -108,6 +113,10 @@ int RunOdryss(HINSTANCE hInstance, void* sandbox_info) {
   }
 
   CefRunMessageLoop();
+
+  // The message loop returned normally: this run shut down cleanly, so the
+  // next start must not claim a crash.
+  odr::crash::MarkCleanShutdown();
 
   odr::AppContext::Destroy();
   CefShutdown();

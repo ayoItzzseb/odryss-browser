@@ -25,14 +25,18 @@ bool CollectAssets(const json::Value* release, const std::string& tag,
     if (url.empty()) continue;
     if (name == "update-manifest.json") {
       out->manifest_url = url;
+    } else if (name == "update-manifest.json.sig") {
+      out->signature_url = url;
     } else if (name == package_name) {
       out->package_url = url;
     } else if (name == "checksums.txt") {
       out->checksums_url = url;
     }
   }
-  return !out->manifest_url.empty() && !out->package_url.empty() &&
-         !out->checksums_url.empty();
+  // Every asset is mandatory: without the detached Ed25519 signature the
+  // manifest cannot be authenticated, so the release is not offered at all.
+  return !out->manifest_url.empty() && !out->signature_url.empty() &&
+         !out->package_url.empty() && !out->checksums_url.empty();
 }
 
 bool UrlIsAllowed(const std::string& url, const UpdateConfig& cfg) {
@@ -80,6 +84,7 @@ SelectedRelease SelectRelease(const json::Value* releases_json,
 
     if (!CollectAssets(rel.get(), tag, cfg, &cand)) continue;  // incomplete
     if (!UrlIsAllowed(cand.manifest_url, cfg) ||
+        !UrlIsAllowed(cand.signature_url, cfg) ||
         !UrlIsAllowed(cand.package_url, cfg) ||
         (cand.checksums_url.size() &&
          !UrlIsAllowed(cand.checksums_url, cfg))) {

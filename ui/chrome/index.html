@@ -57,6 +57,15 @@
       </div>
     </div>
 
+    <div id="findbar" hidden>
+      <input id="find-input" type="text" placeholder="Find in page"
+             spellcheck="false" autocomplete="off" aria-label="Find in page">
+      <span id="find-count" aria-live="polite"></span>
+      <button id="find-prev" title="Previous match (Shift+Enter)" aria-label="Previous match">&#8593;</button>
+      <button id="find-next" title="Next match (Enter)" aria-label="Next match">&#8595;</button>
+      <button id="find-close" title="Close (Esc)" aria-label="Close find bar">&#10005;</button>
+    </div>
+
     <div id="bookmarkbar" hidden></div>
 
     <!-- Main menu: native overlay popup (ui/suggest/). Page context menus: native. -->

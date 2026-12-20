@@ -10,7 +10,9 @@
 #include "cef/client_handler.h"
 #include "cef/window_manager.h"
 #include "navigation/url_utils.h"
+#include "navigation/zoom_utils.h"
 #include "platform/window_drag.h"
+#include "settings/settings_service.h"
 #include "util/cef_task_util.h"
 #include "util/json.h"
 #include "util/log.h"
@@ -27,11 +29,14 @@ int64_t NowMs() { return static_cast<int64_t>(std::time(nullptr)) * 1000; }
 
 class MainWindow::ChromeViewDelegate : public CefBrowserViewDelegate {
  public:
+  explicit ChromeViewDelegate(MainWindow* owner) : owner_(owner) {}
+
   cef_runtime_style_t GetBrowserRuntimeStyle() override {
     return CEF_RUNTIME_STYLE_ALLOY;
   }
 
-  // The chrome strip keeps a fixed height in the window's box layout.
+  // The chrome strip keeps a controlled height in the window's box layout
+  // (kChromeHeight, plus kFindBarHeight while the find bar is open).
   //
   // The width MUST be non-zero: CEF treats an empty CefSize (either
   // dimension == 0, see gfx::Size::IsEmpty and CefBrowserViewView's
@@ -40,15 +45,15 @@ class MainWindow::ChromeViewDelegate : public CefBrowserViewDelegate {
   // latch onto whatever height the chrome page had grown to (the omnibox
   // suggestion list inflated it to most of the window).
   CefSize GetPreferredSize(CefRefPtr<CefView> view) override {
-    return CefSize(1, MainWindow::kChromeHeight);
+    return CefSize(1, owner_ ? owner_->chrome_height() : MainWindow::kChromeHeight);
   }
 
   CefSize GetMinimumSize(CefRefPtr<CefView> view) override {
-    return CefSize(1, MainWindow::kChromeHeight);
+    return CefSize(1, owner_ ? owner_->chrome_height() : MainWindow::kChromeHeight);
   }
 
   CefSize GetMaximumSize(CefRefPtr<CefView> view) override {
-    return CefSize(0xFFFF, MainWindow::kChromeHeight);
+    return CefSize(0xFFFF, owner_ ? owner_->chrome_height() : MainWindow::kChromeHeight);
   }
 
   void OnBrowserCreated(CefRefPtr<CefBrowserView> browser_view,
@@ -57,26 +62,30 @@ class MainWindow::ChromeViewDelegate : public CefBrowserViewDelegate {
                           CefRefPtr<CefBrowser> browser) override {}
 
  private:
+  MainWindow* owner_;
   IMPLEMENT_REFCOUNTING(ChromeViewDelegate);
 };
 
 class MainWindow::ChromePanelDelegate : public CefPanelDelegate {
  public:
+  explicit ChromePanelDelegate(MainWindow* owner) : owner_(owner) {}
+
   // Same rule as ChromeViewDelegate: non-empty size or CEF ignores it
   // (either dimension == 0 means "no preference").
   CefSize GetPreferredSize(CefRefPtr<CefView> view) override {
-    return CefSize(1, MainWindow::kChromeHeight);
+    return CefSize(1, owner_ ? owner_->chrome_height() : MainWindow::kChromeHeight);
   }
 
   CefSize GetMinimumSize(CefRefPtr<CefView> view) override {
-    return CefSize(1, MainWindow::kChromeHeight);
+    return CefSize(1, owner_ ? owner_->chrome_height() : MainWindow::kChromeHeight);
   }
 
   CefSize GetMaximumSize(CefRefPtr<CefView> view) override {
-    return CefSize(0xFFFF, MainWindow::kChromeHeight);
+    return CefSize(0xFFFF, owner_ ? owner_->chrome_height() : MainWindow::kChromeHeight);
   }
 
  private:
+  MainWindow* owner_;
   IMPLEMENT_REFCOUNTING(ChromePanelDelegate);
 };
 
@@ -164,7 +173,7 @@ void MainWindow::Create(const std::string& start_url, bool restore_session) {
   chrome_view_ = CefBrowserView::CreateBrowserView(
       chrome_handler, InternalUrl("chrome").c_str(), CefBrowserSettings(),
       nullptr, tab_manager_.request_context(),
-      CefRefPtr<ChromeViewDelegate>(new ChromeViewDelegate()));
+      CefRefPtr<ChromeViewDelegate>(new ChromeViewDelegate(this)));
   window_->AddChildView(chrome_view_);
   if (layout_) {
     layout_->SetFlexForView(chrome_view_, 0);
@@ -190,6 +199,8 @@ void MainWindow::Create(const std::string& start_url, bool restore_session) {
   timings.first_window_ms = NowMs();
 
   int restored = tab_manager_.RestoreSession(restore_session && !is_private_);
+  ODRLOG_INFO("startup: session %s -> %d tab(s)",
+              restore_session ? "restore" : "fresh", restored);
   if (restored == 0) {
     tab_manager_.CreateTab(
         start_url.empty() ? InternalUrl("start") : start_url, true, false);
@@ -237,6 +248,11 @@ void MainWindow::OnTabEvent(const std::string& name, const std::string& payload)
     int64_t id = ev->Get("id")->AsInt(0);
     ActivateTabView(FindViewForTab(id));
     UpdateWindowTitle();
+    // A find session belongs to the tab it was started in; leaving the tab
+    // closes the find bar (Chrome does the same).
+    if (find_bar_open_) CloseFindBar();
+    Tab* tab = tab_manager_.Find(id);
+    if (tab) ApplySiteZoom(TabBrowser(id), tab->url);
   } else if (name == "tabs.list") {
     RepositionViews();
   }
@@ -308,6 +324,129 @@ void MainWindow::ShowChromeUI() {
   if (chrome_view_ && window_) {
     chrome_view_->RequestFocus();
   }
+}
+
+// ----- Find in page + zoom -----
+
+void MainWindow::SetFindBarVisible(bool visible) {
+  if (!window_) return;
+  const int target = visible ? kChromeHeight + kFindBarHeight : kChromeHeight;
+  if (target != chrome_height_) {
+    chrome_height_ = target;
+    // The BrowserView's preferred height comes from ChromeViewDelegate, so
+    // the view must invalidate its cached size before the window relayouts.
+    if (chrome_view_) chrome_view_->InvalidateLayout();
+    window_->Layout();
+  }
+  if (find_bar_open_ == visible) return;
+  find_bar_open_ = visible;
+  if (visible) {
+    Tab* active = tab_manager_.ActiveTab();
+    find_tab_id_ = active ? active->id : 0;
+  } else {
+    StopFindingInActiveTab(true);
+    find_tab_id_ = 0;
+    if (active_tab_view_) active_tab_view_->RequestFocus();
+  }
+}
+
+void MainWindow::OpenFindBar() {
+  SetFindBarVisible(true);
+  if (chrome_view_ && chrome_view_->GetBrowser() &&
+      chrome_view_->GetBrowser()->GetMainFrame()) {
+    // Focus moves from the page into the chrome strip so typing reaches the
+    // find input (the chrome page focuses it from focusFind()).
+    chrome_view_->RequestFocus();
+    chrome_view_->GetBrowser()->GetMainFrame()->ExecuteJavaScript(
+        "window.odryss && window.odryss.focusFind && "
+        "window.odryss.focusFind();",
+        "", 0);
+  }
+  if (window_) window_->Activate();
+}
+
+void MainWindow::CloseFindBar() {
+  const bool was_open = find_bar_open_;
+  SetFindBarVisible(false);
+  if (!was_open || !AppContext::TryInstance()) return;
+  auto ev = json::Value::Object();
+  ev->Set("slot", json::MakeInt(slot_));
+  AppContext::instance().events().Notify("find.closed", ev->Serialize());
+}
+
+void MainWindow::FindInActiveTab(const std::string& text, bool forward,
+                                 bool find_next, bool match_case) {
+  Tab* tab = tab_manager_.ActiveTab();
+  if (!tab) return;
+  CefRefPtr<CefBrowser> browser = TabBrowser(tab->id);
+  if (!browser) return;
+  if (text.empty()) {
+    browser->GetHost()->StopFinding(false);
+    return;
+  }
+  find_tab_id_ = tab->id;
+  browser->GetHost()->Find(CefString(text.c_str()), forward, match_case,
+                           find_next);
+}
+
+void MainWindow::StopFindingInActiveTab(bool clear_selection) {
+  CefRefPtr<CefBrowser> browser =
+      find_tab_id_ ? TabBrowser(find_tab_id_) : nullptr;
+  if (!browser) {
+    Tab* active = tab_manager_.ActiveTab();
+    if (active) browser = TabBrowser(active->id);
+  }
+  if (browser) browser->GetHost()->StopFinding(clear_selection);
+}
+
+void MainWindow::ZoomActiveTab(int direction) {
+  Tab* tab = tab_manager_.ActiveTab();
+  if (!tab) return;
+  // Internal pages have no meaningful site zoom; skip the browser's own UI
+  // (which is served over loopback and would otherwise look like a site).
+  if (AppContext::TryInstance() &&
+      AppContext::instance().IsInternalUiUrl(tab->url)) {
+    return;
+  }
+  std::string host = UrlHost(tab->url);
+  if (host.empty()) return;
+  CefRefPtr<CefBrowser> browser = TabBrowser(tab->id);
+  if (!browser) return;
+
+  const int current = ZoomPercentFromLevel(browser->GetHost()->GetZoomLevel());
+  const int next =
+      direction == 0 ? kZoomDefaultPercent : NextZoomPercent(current, direction);
+  browser->GetHost()->SetZoomLevel(ZoomLevelFromPercent(next));
+
+  // Persist per site; 100% means "no override".
+  if (AppContext::TryInstance() && AppContext::instance().settings()) {
+    auto* settings = AppContext::instance().settings();
+    const std::string key = ZoomSettingsKey(host);
+    settings->SetString(key.c_str(),
+                        next == kZoomDefaultPercent ? "" : std::to_string(next));
+  }
+
+  auto ev = json::Value::Object();
+  ev->Set("percent", json::MakeInt(next));
+  ev->Set("host", json::MakeString(host));
+  ev->Set("slot", json::MakeInt(slot_));
+  AppContext::instance().events().Notify("zoom.changed", ev->Serialize());
+}
+
+void MainWindow::ApplySiteZoom(CefRefPtr<CefBrowser> browser,
+                               const std::string& url) {
+  if (!browser || url.empty() || !AppContext::TryInstance()) return;
+  // Never zoom the browser's own UI pages; they are served over loopback and
+  // a zoom saved for a local dev server on 127.0.0.1 must not leak into them.
+  if (AppContext::instance().IsInternalUiUrl(url)) return;
+  std::string host = UrlHost(url);
+  if (host.empty()) return;
+  auto* settings = AppContext::instance().settings();
+  if (!settings) return;
+  const std::string key = ZoomSettingsKey(host);
+  const int percent =
+      ClampZoomPercent(settings->GetInt(key.c_str(), kZoomDefaultPercent));
+  browser->GetHost()->SetZoomLevel(ZoomLevelFromPercent(percent));
 }
 
 // ----- Omnibox suggestion popup (overlay BrowserView) -----
@@ -545,6 +684,9 @@ bool MainWindow::CanClose(CefRefPtr<CefWindow> window) {
 
 void MainWindow::OnWindowClosing(CefRefPtr<CefWindow> window) {
   tab_manager_.PersistSession();
+  // From here on the tabs are being torn down for good; their removals must
+  // not overwrite the session saved above.
+  tab_manager_.BeginWindowClose();
 }
 
 void MainWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {

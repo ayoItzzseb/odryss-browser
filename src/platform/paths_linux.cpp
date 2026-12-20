@@ -19,6 +19,8 @@ std::string GetExeDir() {
 }
 
 std::string GetUserDir() {
+  const char* override_dir = getenv("ODRYSS_USER_DIR");
+  if (override_dir && *override_dir) return override_dir;
   const char* xdg = getenv("XDG_DATA_HOME");
   if (xdg && *xdg) return PathJoin(xdg, "odryss");
   const char* home = getenv("HOME");

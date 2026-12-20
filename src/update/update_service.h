@@ -98,6 +98,7 @@ class UpdateService {
     bool prerelease = false;
     bool mandatory = false;
     std::string manifest_url;
+    std::string signature_url;
     std::string package_url;
     std::string checksums_url;
   };

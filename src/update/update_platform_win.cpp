@@ -63,27 +63,37 @@ struct UrlParts {
   std::wstring host;
   INTERNET_PORT port = 443;
   std::wstring path;
+  bool secure = true;
 };
 
 bool SplitUrl(const std::string& url, UrlParts* parts) {
   std::string lower = AsciiLower(url);
-  size_t scheme_end = lower.find("https://");
-  if (scheme_end != 0) return false;  // updater never speaks plain http
-  std::string rest = url.substr(8);
+  bool https = lower.rfind("https://", 0) == 0;
+  bool http = lower.rfind("http://", 0) == 0;
+  if (!https && !http) return false;  // updater never speaks plain http
+  std::string rest = url.substr(https ? 8 : 7);
   size_t path_start = rest.find('/');
   std::string authority =
       (path_start == std::string::npos) ? rest : rest.substr(0, path_start);
+  parts->secure = https;
   parts->path = ToWide((path_start == std::string::npos) ? "/"
                                                           : rest.substr(path_start));
+  parts->port = https ? 443 : 80;
   size_t colon = authority.rfind(':');
   if (colon != std::string::npos) {
     parts->host = ToWide(authority.substr(0, colon));
     parts->port = static_cast<INTERNET_PORT>(
         std::atoi(authority.substr(colon + 1).c_str()));
-    if (parts->port == 0) parts->port = 443;
+    if (parts->port == 0) parts->port = https ? 443 : 80;
   } else {
     parts->host = ToWide(authority);
-    parts->port = 443;
+  }
+  if (!parts->secure) {
+    // Defence in depth: plain http is only ever used by the loopback test
+    // server (the URL allow-list enforces the same rule).
+    std::string host = AsciiLower(authority.substr(
+        0, colon == std::string::npos ? authority.size() : colon));
+    if (host != "127.0.0.1" && host != "localhost") return false;
   }
   return !parts->host.empty();
 }
@@ -169,7 +179,8 @@ bool OpenRequest(const std::string& url, int timeout_ms, const wchar_t* verb,
   }
   ctx->request = WinHttpOpenRequest(
       ctx->connect, verb, parts.path.c_str(), nullptr, WINHTTP_NO_REFERER,
-      WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+      WINHTTP_DEFAULT_ACCEPT_TYPES,
+      parts.secure ? WINHTTP_FLAG_SECURE : 0);
   if (!ctx->request) {
     *error = "could not build the HTTPS request (error " +
              std::to_string(GetLastError()) + ")";

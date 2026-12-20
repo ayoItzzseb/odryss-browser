@@ -11,11 +11,17 @@
 #   2. runs the unit tests - a failing test aborts the release;
 #   3. packages the portable build (package.ps1, includes apply_update.ps1);
 #   4. zips it as odryss-windows-x64-<tag>.zip, writes checksums.txt;
-#   5. generates update-manifest.json (SHA-256 of the exact zip bytes);
-#   6. creates a draft GitHub release with those three assets.
+#   5. generates update-manifest.json (SHA-256 of the exact zip bytes) and
+#      signs it with the Ed25519 release key (update-manifest.json.sig);
+#   6. creates a draft GitHub release with those four assets.
 #
-# No repository secrets are required (the default GITHUB_TOKEN is used for
-# the draft release; the updater client itself never authenticates).
+# One repository secret is required:
+#   ODRYSS_SIGNING_KEY  base64 of the Ed25519 key file (the output of
+#                       `odryss_sign keygen <secret.key> <public.key>`).
+# Without it the workflow fails: an unsigned manifest would be rejected by
+# every ODRYSS installation, so an unsigned release must never be produced.
+# The default GITHUB_TOKEN is used for the draft release; the updater client
+# itself never authenticates.
 #
 # Publishing a release: see docs/RELEASING.md.
 # ============================================================================
@@ -96,11 +102,18 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           CHANNEL: ${{ steps.meta.outputs.channel }}
           ZIPNAME: ${{ steps.meta.outputs.zip }}
+          ODRYSS_SIGNING_KEY_B64: ${{ secrets.ODRYSS_SIGNING_KEY }}
         run: |
           $ErrorActionPreference = "Stop"
           $tag = $env:TAG; $version = $env:VERSION; $channel = $env:CHANNEL
           $zipName = $env:ZIPNAME
           $pkgDir = "dist\package"
+
+          if (-not $env:ODRYSS_SIGNING_KEY_B64) {
+            throw "Repository secret ODRYSS_SIGNING_KEY is not configured - refusing to build an unsigned release."
+          }
+          [System.IO.File]::WriteAllBytes("dist\signing.key",
+              [Convert]::FromBase64String($env:ODRYSS_SIGNING_KEY_B64))
 
           # Package layout sanity before zipping.
           foreach ($f in @("odryss.exe", "libcef.dll", "resources.pak",
@@ -138,7 +151,10 @@ jobs:
             -Version $version -Tag $tag `
             -RepoOwner $owner -RepoName $name `
             -ZipPath "dist\$zipName" -Channel $channel `
-            -NotesFile dist\notes.txt -OutFile dist\update-manifest.json
+            -NotesFile dist\notes.txt -OutFile dist\update-manifest.json `
+            -SignKeyFile dist\signing.key
+          if (-not (Test-Path "dist\update-manifest.json.sig")) { throw "manifest signature was not produced" }
+          Remove-Item "dist\signing.key" -Force -ErrorAction SilentlyContinue
 
           Get-ChildItem dist | Format-Table Name, Length
 
@@ -154,7 +170,8 @@ jobs:
           $args = @("release", "create", $tag,
             "--draft", "--title", "ODRYSS $tag",
             "--notes-file", "dist/notes.txt",
-            "dist/$zip", "dist/checksums.txt", "dist/update-manifest.json")
+            "dist/$zip", "dist/checksums.txt", "dist/update-manifest.json",
+            "dist/update-manifest.json.sig")
           if ($prerelease) { $args += "--prerelease" }
           gh @args
           Write-Host "DRAFT release created for $tag. Publish it in the GitHub UI to ship it to all ODRYSS installations."

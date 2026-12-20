@@ -78,6 +78,16 @@ class AppContext {
   BridgeEvents& events() { return events_; }
   StartupTimings& timings() { return timings_; }
 
+  /// Set once at startup when the previous run ended without a clean
+  /// shutdown (see platform/crash_handler.h). The first chrome UI that asks
+  /// takes the notice, so the recovery toast is shown exactly once.
+  void SetCrashRestoreNotice(bool value) { crash_restore_notice_ = value; }
+  bool TakeCrashRestoreNotice() {
+    bool value = crash_restore_notice_;
+    crash_restore_notice_ = false;
+    return value;
+  }
+
   /// Base URL of the embedded UI server (http://127.0.0.1:<port>).
   std::string ui_base_url() const;
   /// Full URL of an internal page, e.g. InternalPageUrl("start").
@@ -125,6 +135,7 @@ class AppContext {
   std::unique_ptr<HttpServer> http_server_;
   BridgeEvents events_;
   StartupTimings timings_;
+  bool crash_restore_notice_ = false;
 };
 
 }  // namespace odr

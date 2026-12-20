@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ODRYSS chrome UI: tab strip, omnibox, navigation, window controls.
  */
 namespace ChromeUI {
@@ -119,9 +119,12 @@ namespace ChromeUI {
     fwd.disabled = !active || !active.canForward;
   }
 
-  function updateOmnibox(): void {
+  function updateOmnibox(force = false): void {
     const active = tabs.find((t) => t.active);
-    if (!active || document.activeElement === el<HTMLInputElement>("omnibox")) return;
+    if (!active) return;
+    // Never overwrite what the user is typing, except on the first paint of a
+    // restored session (the omnibox may already hold focus then).
+    if (!force && document.activeElement === el<HTMLInputElement>("omnibox")) return;
     const box = el<HTMLInputElement>("omnibox");
     box.value = active.url.startsWith("odrss://") ? "" :
         active.url.replace(/^https?:\/\//, "").replace(/^www\./, "");
@@ -379,6 +382,81 @@ namespace ChromeUI {
 
   // Page context menus are native (ClientHandler::OnBeforeContextMenu).
 
+  // ---------------- Find in page ----------------
+
+  // The find row is part of this page, but the chrome strip is a fixed-height
+  // BrowserView: opening it asks native to grow the strip (find.open), and
+  // native closes it on tab switches (find.closed event).
+  let findOpen = false;
+  let findText = "";
+
+  function setFindCount(text: string): void {
+    el<HTMLSpanElement>("find-count").textContent = text;
+  }
+
+  function openFind(): void {
+    el<HTMLDivElement>("findbar").hidden = false;
+    if (!findOpen) {
+      findOpen = true;
+      findText = "";
+      setFindCount("");
+      odr().request("find.open").catch(() => { /* bridge going away */ });
+    }
+    const input = el<HTMLInputElement>("find-input");
+    window.setTimeout(() => { input.focus(); input.select(); }, 0);
+  }
+
+  function hideFindBar(): void {
+    findOpen = false;
+    findText = "";
+    el<HTMLDivElement>("findbar").hidden = true;
+    setFindCount("");
+  }
+
+  function closeFind(): void {
+    if (!findOpen) return;
+    hideFindBar();
+    odr().request("find.close").catch(() => { /* bridge going away */ });
+  }
+
+  function runFind(forward: boolean, findNext: boolean): void {
+    if (!findOpen) return;
+    const input = el<HTMLInputElement>("find-input");
+    const text = input.value;
+    // Enter/Shift+Enter step through matches of the same query; typing
+    // starts a new find session from the first match.
+    const next = findNext && text === findText;
+    findText = text;
+    if (!text) setFindCount("");
+    odr().request("find.query", {
+      text: text, forward: forward, findNext: next, matchCase: false,
+    }).catch(() => { /* no active page */ });
+  }
+
+  function wireFindBar(): void {
+    const input = el<HTMLInputElement>("find-input");
+    input.addEventListener("input", () => runFind(true, false));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runFind(!e.shiftKey, true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFind();
+      }
+    });
+    el<HTMLButtonElement>("find-next").addEventListener("click", () => {
+      input.focus();
+      runFind(true, true);
+    });
+    el<HTMLButtonElement>("find-prev").addEventListener("click", () => {
+      input.focus();
+      runFind(false, true);
+    });
+    el<HTMLButtonElement>("find-close").addEventListener("click", () => closeFind());
+  }
+
   // ---------------- Toast ----------------
 
   let toastTimer: number | undefined;
@@ -463,6 +541,28 @@ namespace ChromeUI {
           const origin = String(d.origin || "");
           const id = Number(d.id);
           toast("Permission request from " + origin + " (id " + id + ")");
+          break;
+        }
+        case "find.result": {
+          if (!findOpen) break;
+          const total = Number(d.count) || 0;
+          const ordinal = Number(d.ordinal) || 0;
+          const text = el<HTMLInputElement>("find-input").value;
+          // CEF can report 0 as the active ordinal for the first result of a
+          // new session even though the first match is selected; show 1 then.
+          const shown = total > 0 ? Math.max(ordinal, 1) : 0;
+          setFindCount(total === 0
+              ? (text ? "No results" : "")
+              : shown + "/" + total);
+          break;
+        }
+        case "find.closed":
+          // Native closed the bar (tab switch, page navigation).
+          hideFindBar();
+          break;
+        case "zoom.changed": {
+          const host = String(d.host || "");
+          toast("Zoom " + String(d.percent) + "%" + (host ? " - " + host : ""));
           break;
         }
         default:
@@ -551,7 +651,34 @@ namespace ChromeUI {
     armWindowDrag(el<HTMLDivElement>("strip-spacer"));
     armWindowDrag(el<HTMLDivElement>("dragbar"));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeMenus();
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && !e.altKey && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        closeMenus();
+        openFind();
+        return;
+      }
+      if (ctrl && !e.altKey) {
+        if (e.key === "+" || e.key === "=") {
+          e.preventDefault();
+          odr().request("zoom.change", { direction: 1 }).catch(() => {});
+          return;
+        }
+        if (e.key === "-" || e.key === "_") {
+          e.preventDefault();
+          odr().request("zoom.change", { direction: -1 }).catch(() => {});
+          return;
+        }
+        if (e.key === "0") {
+          e.preventDefault();
+          odr().request("zoom.change", { direction: 0 }).catch(() => {});
+          return;
+        }
+      }
+      if (e.key === "Escape") {
+        closeMenus();
+        if (findOpen) closeFind();
+      }
     });
     // Clicking into page content (another BrowserView) blurs this document.
     // The short delay lets a click on the overlay menu land first.
@@ -571,6 +698,9 @@ namespace ChromeUI {
   async function init(): Promise<void> {
     wireButtons();
     wireOmnibox();
+    wireFindBar();
+    // Ctrl+F handled natively in page content asks this page to open the bar.
+    document.addEventListener("odryss-find-open", () => openFind());
     wireEvents();
     try {
       const settings = await odr().request<Record<string, string>>("settings.getAll");
@@ -604,6 +734,8 @@ namespace ChromeUI {
       }
       tabs = list;
       renderTabs();
+      updateOmnibox(true);
+
     } catch { /* first paint before bridge ready */ }
     await renderBookmarkBar();
     // Pick up an update offer that fired before the chrome UI loaded.
@@ -611,6 +743,14 @@ namespace ChromeUI {
       const status = await odr().request<UpdaterStatus>("updater.status");
       renderUpdatePill(status);
     } catch { /* updater not ready */ }
+    // If the previous run ended abruptly, native restored its tabs; say so
+    // once (the notice is consumed by the first chrome UI that asks).
+    try {
+      const notice = await odr().request<{ crashed: boolean }>("session.takeCrashNotice");
+      if (notice && notice.crashed) {
+        toast("ODRYSS closed unexpectedly - your tabs were restored.");
+      }
+    } catch { /* older native build */ }
   }
 
   document.addEventListener("DOMContentLoaded", () => { void init(); });

@@ -16,6 +16,7 @@
 #include "include/cef_client.h"
 #include "include/cef_context_menu_handler.h"
 #include "include/cef_download_handler.h"
+#include "include/cef_find_handler.h"
 #include "include/cef_keyboard_handler.h"
 #include "include/cef_permission_handler.h"
 #include "include/wrapper/cef_message_router.h"
@@ -34,6 +35,7 @@ class ClientHandler : public CefClient,
                       public CefContextMenuHandler,
                       public CefPermissionHandler,
                       public CefDownloadHandler,
+                      public CefFindHandler,
                       public CefAudioHandler {
  public:
   enum class Role { kChromeUI = 0, kContent = 1 };
@@ -59,6 +61,7 @@ class ClientHandler : public CefClient,
     return this;
   }
   CefRefPtr<CefDownloadHandler> GetDownloadHandler() override { return this; }
+  CefRefPtr<CefFindHandler> GetFindHandler() override { return this; }
   CefRefPtr<CefAudioHandler> GetAudioHandler() override { return this; }
   CefRefPtr<CefRequestHandler> GetRequestHandler() override {
     return request_handler_;
@@ -138,6 +141,11 @@ class ClientHandler : public CefClient,
   void OnDismissPermissionPrompt(
       CefRefPtr<CefBrowser> browser, uint64_t prompt_id,
       cef_permission_request_result_t result) override;
+
+  // ----- CefFindHandler -----
+  void OnFindResult(CefRefPtr<CefBrowser> browser, int identifier, int count,
+                    const CefRect& selectionRect, int activeMatchOrdinal,
+                    bool finalUpdate) override;
 
   // ----- CefDownloadHandler -----
   bool OnBeforeDownload(CefRefPtr<CefBrowser> browser,

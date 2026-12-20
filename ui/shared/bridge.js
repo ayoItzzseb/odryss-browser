@@ -65,5 +65,20 @@ var OdryssBridge;
         }
     }
     OdryssBridge.focusOmnibox = focusOmnibox;
+    /**
+     * Opens the find bar and focuses its input. Called from native when Ctrl+F
+     * is pressed inside page content (the page itself is focused, so its own
+     * keydown handler never sees the shortcut). The chrome page listens for
+     * the event because only it owns the find-bar state.
+     */
+    function focusFind() {
+        document.dispatchEvent(new CustomEvent("odryss-find-open"));
+        const el = document.getElementById("find-input");
+        if (el) {
+            el.focus();
+            el.select();
+        }
+    }
+    OdryssBridge.focusFind = focusFind;
 })(OdryssBridge || (OdryssBridge = {}));
 window["odryss"] = OdryssBridge;

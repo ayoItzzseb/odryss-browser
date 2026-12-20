@@ -34,6 +34,8 @@ src/update/update_service.cpp     state machine + cache + task file
       │                            (platform-neutral, CEF-free)
       ├─ semver / update_manifest / release_selector / url_guard
       │        pure logic, unit-tested (tests/unit/test_update.cpp)
+      ├─ ed25519 + update_key (pinned key, vendored TweetNaCl)
+      │        manifest signature verified before parsing
       ▼
 src/update/update_platform_win.cpp WinHTTP(Schannel) + SHA-256(BCrypt)
                                    + detached process spawn
@@ -58,8 +60,10 @@ service it reads from.
    - drafts are ignored;
    - **stable** channel: only non-prerelease tags `vMAJOR.MINOR.PATCH`;
    - **beta** channel: prereleases (`v1.2.3-beta.N`) and full releases;
-   - the release must carry the three expected assets
-     (`odryss-windows-x64-<tag>.zip`, `update-manifest.json`, `checksums.txt`);
+   - the release must carry the four expected assets
+     (`odryss-windows-x64-<tag>.zip`, `update-manifest.json`,
+     `update-manifest.json.sig`, `checksums.txt`); a release without the
+     detached signature asset is ignored completely (fail closed);
    - all asset URLs must pass the URL allow-list (below);
    - the highest version that is **newer** than the installed one wins
      (semver precedence, `1.10.0 > 1.9.0`).
@@ -69,24 +73,127 @@ service it reads from.
 
 ## Download and verification flow
 
-1. `update-manifest.json` is downloaded and parsed strictly. Every field is
-   validated (see `UpdateManifest::ParseAndValidate`): product, version must
-   be a valid semver **newer** than the installed one, channel must match,
-   platform must be `windows-x64`, `minimumUpdaterVersion` must be satisfied,
-   `installerUrl` must pass the allow-list, `installerSha256` must be 64 hex
-   digits. Any failure aborts with a reason — nothing partial is ever used.
-2. The manifest's `installerUrl` must be **exactly** the package asset URL
+1. `update-manifest.json` and `update-manifest.json.sig` are downloaded and
+   **the signature is checked over the exact manifest bytes before the manifest
+   is parsed** (Ed25519, pinned public key compiled into the browser — see
+   below). A bad or missing signature rejects the release immediately; the
+   manifest is never interpreted at all.
+2. The manifest is then parsed strictly. Every field is validated (see
+   `UpdateManifest::ParseAndValidate`): product, version must be a valid semver
+   **newer** than the installed one, channel must match, platform must be
+   `windows-x64`, `minimumUpdaterVersion` must be satisfied, `installerUrl`
+   must pass the allow-list, `installerSha256` must be 64 hex digits. Any
+   failure aborts with a reason — nothing partial is ever used.
+3. The manifest's `installerUrl` must be **exactly** the package asset URL
    that was selected from the release feed. A manifest pointing somewhere
    else is treated as tampering.
-3. The zip is streamed to `<user_dir>/update/odryss-<version>.zip` via
+4. The zip is streamed to `<user_dir>/update/odryss-<version>.zip` via
    WinHTTP with default TLS certificate validation, writing to a `.part`
    file that is renamed only on success (3 attempts, cancellable, 2 GB cap).
    SHA-256 is computed while streaming.
-4. The computed hash must match the manifest hash **and** the matching line
+5. The computed hash must match the manifest hash **and** the matching line
    of `checksums.txt`. On any mismatch the file is deleted and the state
    returns to `failed` with an explanatory message.
-5. The hash is re-verified from disk at install time (before the task file
+6. The hash is re-verified from disk at install time (before the task file
    is written).
+
+## Signed manifests (Ed25519)
+
+A SHA-256 hash only proves the download matches the manifest; it does not prove
+who wrote the manifest. The manifest is therefore signed with **Ed25519** and
+the client only trusts signatures made by one key whose 32-byte public key is
+compiled into the binary (`src/update/update_key.cpp`):
+
+```
+decb2a62e5beaf6200328d35fcb08a6ec4d89615f7b2c535e12b64b7bea0f57d
+```
+
+- **Private key:** lives outside the repository. CI reads it from the
+  `ODRYSS_SIGNING_KEY` repository secret (base64 of the key file) and deletes
+  the temporary file after signing. Anyone with the key can sign a manifest;
+  nobody without it can produce one this client accepts — even with push access
+  to the repository.
+- **Signature asset:** `update-manifest.json.sig`, a small text file (optional
+  `#` comments, one base64 line holding the 64-byte signature). It signs the
+  manifest file **exactly as published** (byte for byte).
+- **Keys and crypto:** `src/update/ed25519.cpp` wraps the public-domain
+  TweetNaCl implementation vendored in `third_party/tweetnacl/` (no OpenSSL or
+  other runtime dependency). Key files are text (`secret-hex:` 128 hex chars =
+  32-byte seed + 32-byte public key, or `public-hex:` 64 hex chars) and
+  interoperate with RFC 8032 / OpenSSL keys.
+- **Tooling:** `odryss_sign` (`src/tools/odr_sign.cpp`, built to
+  `build/tools/Release/odryss_sign.exe`):
+
+  ```
+  odryss_sign keygen <secret.key> <public.key>
+  odryss_sign sign   <secret.key> <manifest.json> <manifest.json.sig>
+  odryss_sign verify <public.key> <manifest.json> <manifest.json.sig>
+  ```
+
+  `scripts/make_update_manifest.ps1` calls it for you when given
+  `-SignKeyFile` (or `ODRYSS_SIGNING_KEY_FILE`); signing is mandatory and an
+  unsigned manifest is never written. `scripts/test-updater.ps1` uses the same
+  tool with a throwaway key.
+
+The client-side verification runs in `UpdateService::CheckNow`: the manifest
+bytes are fetched, matched against the pinned key (or the test-mode override,
+below), and only then handed to the JSON parser. See
+[UPDATE_SECURITY.md](UPDATE_SECURITY.md) for the threat model and what happens
+if the signing key leaks.
+
+## Testing the updater (offline, end to end)
+
+You do **not** need a GitHub release (or an internet connection) to exercise
+the complete production path. `scripts/test-updater.ps1` drives the real
+configuration, HTTP client, release selector, Ed25519 verifier, manifest
+validator, downloader, applier and relaunch against a loopback server:
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
+```
+
+What it does (requires a prior build; nothing else):
+
+1. generates a throwaway Ed25519 key with `odryss_sign`;
+2. builds a tiny local "next release" (the real portable runtime, zipped) and
+   signs its `update-manifest.json` with `make_update_manifest.ps1`;
+3. serves the feed and assets from `http://127.0.0.1:<port>` using
+   `odryss_update_probe --serve`, in the exact GitHub API JSON shape;
+4. runs `odryss_update_probe --check` (same code as the browser) for:
+   genuine signed release → accepted and downloaded; **tampered manifest →
+   rejected by the signature check**; **missing `.sig` asset → release
+   ignored**; **unreachable `.sig` → fail closed**; **wrong public key →
+   rejected**; installed version equal to the release → up to date;
+5. stages the verified package for the real `apply_update.ps1`, which swaps
+   the files in a portable install copy, relaunches the real ODRYSS browser
+   and verifies the health marker, `last-success.txt` and the swapped files
+   (the test then closes the relaunched browser).
+
+`-SkipApply` stops after the verification checks (fast); `-Keep` keeps the
+work directory (default `%TEMP%\odryss-updater-test-<timestamp>`, or pass
+`-WorkDir <dir>`) for inspection.
+
+Two environment variables exist **only** for this harness and are inert in a
+normal run:
+
+| Variable | Effect |
+| --- | --- |
+| `ODRYSS_UPDATE_TEST=1` | Enables the two test overrides below. |
+| `ODRYSS_UPDATE_API_BASE` | Points the updater at a loopback HTTP server (`http://127.0.0.1:<port>` / `http://localhost:<port>`) instead of `https://api.github.com`. Only honored in test mode; the URL allow-list accepts plain `http://` for loopback hosts only in test mode. |
+| `ODRYSS_UPDATE_PUBKEY` | Replaces the pinned public key with 64 hex chars (the throwaway test key). Only honored in test mode. |
+
+(`ODRYSS_UPDATE_REPO=owner/name` is a separate, non-test override for staging
+repositories; it never relaxes TLS, the URL allow-list or the pinned key.)
+
+### Testing the real GitHub path
+
+To test the real auto-updater with a real published release, follow
+[RELEASING.md](RELEASING.md): make sure the `ODRYSS_SIGNING_KEY` secret is set,
+push a version tag, review the draft (it carries the four assets including
+`update-manifest.json.sig`) and publish it. A running ODRYSS from an older
+version then picks it up via *Check for updates* — and refuses it if the
+signature does not verify. No build of the browser trusts anything from the
+test harness above.
 
 ## Installation flow (the safe part)
 
@@ -155,6 +262,7 @@ and unit-tested everywhere; on Linux the platform layer reports
 | "update check failed: network unreachable" | proxy/firewall; the updater uses the system proxy through WinHTTP |
 | "GitHub API rate limit reached" | shared IP exhausted the anonymous API budget; retry later (the cache also reduces calls) |
 | "checksum mismatch" | a corrupted or tampered download; it was deleted automatically — press *Try again* |
-| "manifest rejected: …" | the release asset set is inconsistent; re-run the release workflow |
+| "manifest rejected: …" / "signature …" | the manifest's Ed25519 signature did not verify against the pinned key (wrong key used for the release, or tampered manifest); re-run the release workflow |
+| A release is not offered at all | it has no `update-manifest.json.sig` asset, is a draft, is a prerelease on the stable channel, or its version is not newer |
 | Update rolled back | `<user_dir>/update/apply-update.log` + `last-error.txt` contain the applier's exact steps |
 | Stuck "staged" | install-task.json exists but the applier never ran; restart the browser and press *Restart and update* again |

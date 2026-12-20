@@ -66,6 +66,21 @@ namespace OdryssBridge {
       el.select();
     }
   }
+
+  /**
+   * Opens the find bar and focuses its input. Called from native when Ctrl+F
+   * is pressed inside page content (the page itself is focused, so its own
+   * keydown handler never sees the shortcut). The chrome page listens for
+   * the event because only it owns the find-bar state.
+   */
+  export function focusFind(): void {
+    document.dispatchEvent(new CustomEvent("odryss-find-open"));
+    const el = document.getElementById("find-input") as HTMLInputElement | null;
+    if (el) {
+      el.focus();
+      el.select();
+    }
+  }
 }
 
 (window as unknown as Record<string, unknown>)["odryss"] = OdryssBridge;

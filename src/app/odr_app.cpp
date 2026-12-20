@@ -2,6 +2,7 @@
 #include "app/odr_app.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
 
 #include "app/app_context.h"
@@ -9,6 +10,7 @@
 #include "cef/odr_scheme.h"
 #include "cef/window_manager.h"
 #include "extensions/extension_manager.h"
+#include "platform/crash_handler.h"
 #include "include/cef_command_line.h"
 #include "include/cef_task.h"
 #include "include/wrapper/cef_message_router.h"
@@ -118,11 +120,37 @@ void OdryssApp::OnContextInitialized() {
   };
   PostToUIThreadDelayed(&SleepRepeater::Tick, 30000);
 
-  // First window. Restore the previous session when enabled.
-  bool restore = AppContext::instance().settings()->GetBool(
-      SettingsService::kRestoreSession, true);
+  // Crash recovery: the running marker from the previous run is still on
+  // disk, so that run ended abruptly. Restore its session even when the
+  // "restore session" setting is off, and let the chrome UI explain why.
+  const bool recovered = crash::PreviousRunCrashed();
+  if (recovered) {
+    ODRLOG_WARN(
+        "startup: previous run did not exit cleanly; restoring its session");
+    AppContext::instance().SetCrashRestoreNotice(true);
+  }
+
+  // First window. Restore the previous session when enabled (or after a
+  // crash).
+  bool restore = recovered || AppContext::instance().settings()->GetBool(
+                                  SettingsService::kRestoreSession, true);
   AppContext::instance().windows()->CreateMainWindow(
       AppContext::instance().InternalPageUrl("start"), false, restore);
+
+  // Test/QA hook: ODRYSS_TEST_CRASH=<access-violation|terminate|abort|
+  // throw> deliberately crashes this process once the window is up
+  // (scripts/test-crash.ps1). Never set in normal use.
+  const char* test_crash = std::getenv("ODRYSS_TEST_CRASH");
+  if (test_crash && *test_crash) {
+    std::string kind(test_crash);
+    ODRLOG_INFO("startup: ODRYSS_TEST_CRASH=%s armed", test_crash);
+    PostToUIThreadDelayed(
+        [kind]() {
+          ODRLOG_INFO("test: triggering a '%s' crash on purpose", kind.c_str());
+          crash::TriggerCrashForTesting(kind.c_str());
+        },
+        5000);
+  }
 }
 
 void OdryssApp::OnBeforeChildProcessLaunch(

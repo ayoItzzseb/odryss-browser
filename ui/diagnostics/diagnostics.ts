@@ -9,6 +9,11 @@ namespace DiagnosticsPage {
     onEvent(fn: (name: string, data: unknown) => void): void;
   }
 
+  interface CrashInfo {
+    found: boolean; time: string; kind: string; code: string;
+    address: string; dumpPath: string;
+  }
+
   interface DiagInfo {
     appVersion: string; cefVersion: string; chromeVersion: string;
     startupProcessMs: number; startupCefMs: number;
@@ -16,6 +21,8 @@ namespace DiagnosticsPage {
     openWindows: number;
     processes: Array<{ pid: number; type: string; memoryKb: number }>;
     totalMemoryKb: number;
+    lastCrash?: CrashInfo;
+    previousRunCrashed?: boolean;
   }
 
   interface PrivacyStatus {
@@ -65,6 +72,24 @@ namespace DiagnosticsPage {
     }
     procHtml += row("Total", (info.totalMemoryKb / 1024).toFixed(1) + " MB");
     document.getElementById("procs")!.innerHTML = procHtml;
+
+    const crash = info.lastCrash;
+    let crashHtml =
+        row("This run", info.previousRunCrashed
+            ? "recovered after an unclean shutdown (session restored)"
+            : "started cleanly");
+    if (crash && crash.found) {
+      crashHtml +=
+          row("Last crash", crash.time || "unknown") +
+          row("Kind", crash.kind || "unknown") +
+          row("Code", crash.code || "unknown") +
+          row("Address", crash.address || "unknown") +
+          row("Minidump", crash.dumpPath || "not written") +
+          row("Record", "logs/crash-pending.txt");
+    } else {
+      crashHtml += row("Last crash", "none recorded");
+    }
+    document.getElementById("crash")!.innerHTML = crashHtml;
 
     const fs = privacy.filterStats;
     document.getElementById("privacy")!.innerHTML =

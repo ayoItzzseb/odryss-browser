@@ -19,7 +19,8 @@ namespace odr {
 
 class MainWindow : public CefWindowDelegate {
  public:
-  static constexpr int kChromeHeight = 76;  // DIPs.
+  static constexpr int kChromeHeight = 76;   // DIPs (base chrome strip).
+  static constexpr int kFindBarHeight = 34;  // Extra DIPs while find is open.
 
   MainWindow(int64_t slot, bool is_private);
   ~MainWindow() override;
@@ -58,6 +59,28 @@ class MainWindow : public CefWindowDelegate {
   void CloseWindow();
   void BeginDrag();
   void ShowChromeUI();
+
+  // ----- Find in page + zoom -----
+  /// Current height of the chrome strip in DIPs (grows while find is open).
+  int chrome_height() const { return chrome_height_; }
+  bool find_bar_open() const { return find_bar_open_; }
+  /// Shows or hides the in-page find bar. Opening grows the chrome strip so
+  /// the find row below the toolbar is really visible; closing shrinks it
+  /// back and returns focus to the active tab.
+  void SetFindBarVisible(bool visible);
+  /// Ctrl+F entry point (also called by the bridge): opens the find bar and
+  /// focuses its text input inside the chrome page.
+  void OpenFindBar();
+  /// Closes the find bar, stops the active find session and refocuses the tab.
+  void CloseFindBar();
+  /// Runs or advances a find on the active tab's browser.
+  void FindInActiveTab(const std::string& text, bool forward, bool find_next,
+                       bool match_case);
+  void StopFindingInActiveTab(bool clear_selection);
+  /// Zoom direction: +1 zoom in, -1 zoom out, 0 reset to 100%.
+  void ZoomActiveTab(int direction);
+  /// Applies the persisted per-site zoom for |url| to |browser|.
+  void ApplySiteZoom(CefRefPtr<CefBrowser> browser, const std::string& url);
 
   // Omnibox suggestion popup: a small overlay BrowserView that floats above
   // the tab content without resizing the page viewport. The chrome page owns
@@ -129,6 +152,10 @@ class MainWindow : public CefWindowDelegate {
   std::map<int64_t, CefRefPtr<CefBrowserView>> tab_views_;
   bool window_created_ = false;
   bool close_started_ = false;
+  int chrome_height_ = kChromeHeight;
+  bool find_bar_open_ = false;
+  /// The tab whose find session is running (0 when none).
+  int64_t find_tab_id_ = 0;
 
   IMPLEMENT_REFCOUNTING(MainWindow);
 };

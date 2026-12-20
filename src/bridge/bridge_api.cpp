@@ -17,6 +17,9 @@
 #include "include/cef_version.h"
 #include "navigation/search_engines.h"
 #include "navigation/url_utils.h"
+#include "navigation/zoom_utils.h"
+#include "platform/crash_handler.h"
+#include "platform/paths.h"
 #include "platform/process_stats.h"
 #include "privacy/permissions_service.h"
 #include "privacy/privacy_engine.h"
@@ -412,6 +415,54 @@ void BridgeApi::Dispatch(ClientHandler::Role role, MainWindow* source_window,
     return;
   }
 
+  // ---------------- find in page + zoom ----------------
+  if (method == "find.open" && win) {
+    // The chrome page has already shown its find row; grow the strip so the
+    // row is inside the visible BrowserView.
+    win->SetFindBarVisible(true);
+    reply(true, "{}");
+    return;
+  }
+  if (method == "find.close" && win) {
+    win->CloseFindBar();
+    reply(true, "{}");
+    return;
+  }
+  if (method == "find.query" && win) {
+    std::string text = params->Get("text")->AsString("");
+    if (text.size() > 512) text.resize(512);
+    win->FindInActiveTab(text, params->Get("forward")->AsBool(true),
+                         params->Get("findNext")->AsBool(false),
+                         params->Get("matchCase")->AsBool(false));
+    reply(true, "{}");
+    return;
+  }
+  if (method == "find.stop" && win) {
+    win->StopFindingInActiveTab(params->Get("clearSelection")->AsBool(true));
+    reply(true, "{}");
+    return;
+  }
+  if (method == "zoom.change" && win) {
+    const int direction = static_cast<int>(params->Get("direction")->AsInt(0));
+    win->ZoomActiveTab(direction > 0 ? 1 : (direction < 0 ? -1 : 0));
+    reply(true, "{}");
+    return;
+  }
+  if (method == "zoom.get" && win && tabs) {
+    auto obj = json::Value::Object();
+    Tab* active = tabs->ActiveTab();
+    CefRefPtr<CefBrowser> content =
+        active ? win->TabBrowser(active->id) : nullptr;
+    int percent = kZoomDefaultPercent;
+    if (content) {
+      percent = ZoomPercentFromLevel(content->GetHost()->GetZoomLevel());
+    }
+    obj->Set("percent", json::MakeInt(percent));
+    obj->Set("host", json::MakeString(active ? UrlHost(active->url) : ""));
+    reply(true, obj->Serialize());
+    return;
+  }
+
   // ---------------- bookmarks ----------------
   auto* bookmarks = ctx.bookmarks();
   if (method == "bookmarks.tree") {
@@ -681,6 +732,16 @@ void BridgeApi::Dispatch(ClientHandler::Role role, MainWindow* source_window,
     return;
   }
 
+  // ---------------- session / crash recovery ----------------
+  if (method == "session.takeCrashNotice") {
+    const bool crashed = ctx.TakeCrashRestoreNotice();
+    if (crashed) ODRLOG_INFO("crash: recovery notice shown to the chrome UI");
+    auto obj = json::Value::Object();
+    obj->Set("crashed", json::MakeBool(crashed));
+    reply(true, obj->Serialize());
+    return;
+  }
+
   // ---------------- privacy ----------------
   auto* privacy = ctx.privacy();
   if (method == "privacy.status") {
@@ -872,6 +933,18 @@ void BridgeApi::Dispatch(ClientHandler::Role role, MainWindow* source_window,
     }
     obj->Set("processes", procs);
     obj->Set("totalMemoryKb", json::MakeInt(total_kb));
+    // Crash state: the last recorded crash (from the previous run) and
+    // whether this run came back from an unclean shutdown.
+    crash::CrashRecord last = crash::ReadLastCrash(GetLogsDir());
+    auto cobj = json::Value::Object();
+    cobj->Set("found", json::MakeBool(last.found));
+    cobj->Set("time", json::MakeString(last.time));
+    cobj->Set("kind", json::MakeString(last.kind));
+    cobj->Set("code", json::MakeString(last.code));
+    cobj->Set("address", json::MakeString(last.address));
+    cobj->Set("dumpPath", json::MakeString(last.dump_path));
+    obj->Set("lastCrash", cobj);
+    obj->Set("previousRunCrashed", json::MakeBool(crash::PreviousRunCrashed()));
     reply(true, obj->Serialize());
     return;
   }

@@ -3,9 +3,13 @@
 // release selection (stable/beta channels).
 #include "tests/unit/test_main.h"
 
+#include <cstdlib>
+
+#include "update/ed25519.h"
 #include "update/release_selector.h"
 #include "update/semver.h"
 #include "update/update_config.h"
+#include "update/update_key.h"
 #include "update/update_manifest.h"
 #include "update/url_guard.h"
 #include "util/json.h"
@@ -252,6 +256,7 @@ json::ValuePtr MakeRelease(const std::string& tag, bool prerelease,
   };
   mk("odryss-windows-x64-" + tag + ".zip");
   mk("update-manifest.json");
+  mk("update-manifest.json.sig");
   mk("checksums.txt");
   rel->Set("assets", assets);
   return rel;
@@ -348,6 +353,227 @@ ODR_TEST(SelectorPicksHighestAmongMany) {
       SelectRelease(arr.get(), Channel::kStable, "1.0.0", TestCfg());
   ODR_EXPECT(sel.found);
   ODR_EXPECT(sel.version == "1.10.0");
+}
+
+ODR_TEST(SelectorRequiresManifestSignature) {
+  // Same release as MakeRelease, but the detached signature asset is missing:
+  // an unsigned manifest must never be offered.
+  auto arr = json::Value::Array();
+  auto rel = json::Value::Object();
+  rel->Set("tag_name", json::MakeString("v2.0.0"));
+  rel->Set("draft", json::MakeBool(false));
+  rel->Set("prerelease", json::MakeBool(false));
+  rel->Set("body", json::MakeString(""));
+  rel->Set("published_at", json::MakeString("2026-12-09T00:00:00Z"));
+  auto assets = json::Value::Array();
+  auto mk = [&assets](const std::string& name, const std::string& tag) {
+    auto a = json::Value::Object();
+    a->Set("name", json::MakeString(name));
+    a->Set("browser_download_url",
+           json::MakeString("https://github.com/ayoItzzseb/ODRYSS/releases/"
+                            "download/" + tag + "/" + name));
+    assets->Push(a);
+  };
+  mk("odryss-windows-x64-v2.0.0.zip", "v2.0.0");
+  mk("update-manifest.json", "v2.0.0");
+  mk("checksums.txt", "v2.0.0");
+  rel->Set("assets", assets);
+  arr->Push(rel);
+
+  SelectedRelease sel =
+      SelectRelease(arr.get(), Channel::kStable, "0.9.3", TestCfg());
+  ODR_EXPECT(!sel.found);
+  ODR_EXPECT(sel.up_to_date);  // unusable -> silently ignored
+
+  // Adding the signature asset makes the very same release selectable.
+  auto sig = json::Value::Object();
+  sig->Set("name", json::MakeString("update-manifest.json.sig"));
+  sig->Set("browser_download_url",
+           json::MakeString("https://github.com/ayoItzzseb/ODRYSS/releases/"
+                            "download/v2.0.0/update-manifest.json.sig"));
+  assets->Push(sig);
+  SelectedRelease ok =
+      SelectRelease(arr.get(), Channel::kStable, "0.9.3", TestCfg());
+  ODR_EXPECT(ok.found);
+  ODR_EXPECT(ok.signature_url.find("update-manifest.json.sig") !=
+             std::string::npos);
+}
+
+// ---------------- Ed25519 manifest signatures ----------------
+
+// RFC 8032, section 7.1, TEST 1 (empty message).
+const char* kRfcSeed =
+    "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const char* kRfcPublic =
+    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+const char* kRfcSig =
+    "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+    "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
+
+ODR_TEST(Ed25519Rfc8032Vector) {
+  std::vector<uint8_t> seed, sig;
+  ODR_EXPECT(HexDecode(kRfcSeed, &seed));
+  Ed25519KeyPair keys;
+  std::string error;
+  ODR_EXPECT(Ed25519KeyPairFromSeed(seed, &keys, &error));
+  ODR_EXPECT(keys.public_hex == kRfcPublic);
+  ODR_EXPECT(keys.secret_hex == std::string(kRfcSeed) + kRfcPublic);
+
+  std::vector<uint8_t> secret;
+  ODR_EXPECT(HexDecode(keys.secret_hex, &secret));
+  ODR_EXPECT(Ed25519Sign("", secret, &sig, &error));
+  ODR_EXPECT(HexEncode(sig) == kRfcSig);
+  std::vector<uint8_t> pub;
+  ODR_EXPECT(HexDecode(kRfcPublic, &pub));
+  ODR_EXPECT(Ed25519Verify("", sig, pub));
+  ODR_EXPECT(!Ed25519Verify("x", sig, pub));
+}
+
+ODR_TEST(Ed25519SignVerifyAndRejectTamper) {
+  Ed25519KeyPair keys;
+  std::string error;
+  ODR_EXPECT(Ed25519Keygen(&keys, &error));
+  ODR_EXPECT(keys.public_hex.size() == 64);
+  ODR_EXPECT(keys.secret_hex.size() == 128);
+  std::vector<uint8_t> secret, pub, sig;
+  ODR_EXPECT(HexDecode(keys.secret_hex, &secret));
+  ODR_EXPECT(HexDecode(keys.public_hex, &pub));
+
+  const std::string manifest =
+      "{\"product\":\"ODRYSS\",\"version\":\"1.0.1\"}\n";
+  ODR_EXPECT(Ed25519Sign(manifest, secret, &sig, &error));
+  ODR_EXPECT(sig.size() == kEd25519SignatureBytes);
+  ODR_EXPECT(Ed25519Verify(manifest, sig, pub));
+
+  // One changed byte in the manifest breaks the signature.
+  std::string tampered = manifest;
+  tampered[20] = '9';
+  ODR_EXPECT(!Ed25519Verify(tampered, sig, pub));
+
+  // One changed bit in the signature breaks it.
+  std::vector<uint8_t> bad_sig = sig;
+  bad_sig[10] ^= 0x01;
+  ODR_EXPECT(!Ed25519Verify(manifest, bad_sig, pub));
+
+  // A different key does not verify it.
+  Ed25519KeyPair other;
+  ODR_EXPECT(Ed25519Keygen(&other, &error));
+  std::vector<uint8_t> other_pub;
+  ODR_EXPECT(HexDecode(other.public_hex, &other_pub));
+  ODR_EXPECT(!Ed25519Verify(manifest, sig, other_pub));
+
+  // Wrong sizes are rejected, not crashed on.
+  ODR_EXPECT(!Ed25519Verify(manifest, std::vector<uint8_t>(10, 0), pub));
+  ODR_EXPECT(!Ed25519Verify(manifest, sig, std::vector<uint8_t>(10, 0)));
+}
+
+ODR_TEST(Ed25519SignatureAssetAndKeyFiles) {
+  std::vector<uint8_t> seed, pub;
+  ODR_EXPECT(HexDecode(kRfcSeed, &seed));
+  ODR_EXPECT(HexDecode(kRfcPublic, &pub));
+  Ed25519KeyPair keys;
+  std::string error;
+  ODR_EXPECT(Ed25519KeyPairFromSeed(seed, &keys, &error));
+  std::vector<uint8_t> secret, sig;
+  ODR_EXPECT(HexDecode(keys.secret_hex, &secret));
+  const std::string manifest = "{\"version\":\"1.0.1\"}\n";
+  ODR_EXPECT(Ed25519Sign(manifest, secret, &sig, &error));
+
+  // Key files round-trip through the documented text format.
+  std::string secret_text =
+      FormatKeyFile("secret-hex", secret, "test private key");
+  std::string public_text = FormatKeyFile("public-hex", pub, "test public key");
+  std::vector<uint8_t> parsed_secret, parsed_pub;
+  ODR_EXPECT(ParseKeyFile(secret_text, "secret-hex", &parsed_secret, &error));
+  ODR_EXPECT(ParseKeyFile(public_text, "public-hex", &parsed_pub, &error));
+  ODR_EXPECT(parsed_secret == secret);
+  ODR_EXPECT(parsed_pub == pub);
+  // Wrong field, duplicated entry, wrong length, bad hex.
+  ODR_EXPECT(!ParseKeyFile(public_text, "secret-hex", &parsed_secret, &error));
+  ODR_EXPECT(!ParseKeyFile(public_text + public_text, "public-hex", &parsed_pub,
+                           &error));
+  ODR_EXPECT(!ParseKeyFile("public-hex: deadbeef", "public-hex", &parsed_pub,
+                           &error));
+  ODR_EXPECT(!ParseKeyFile("public-hex: zz", "public-hex", &parsed_pub, &error));
+
+  // Signature asset with comments + base64, and the hex fallback.
+  std::string b64_asset =
+      "# ODRYSS update manifest signature\n\n" + Base64Encode(sig) + "\n";
+  ODR_EXPECT(VerifyManifestSignature(manifest, b64_asset, pub, &error));
+  std::string hex_asset =
+      "# hex signature\n" + HexEncode(sig) + "\n";
+  ODR_EXPECT(VerifyManifestSignature(manifest, hex_asset, pub, &error));
+
+  // Garbage / empty / wrong length are rejected with a readable error.
+  error.clear();
+  ODR_EXPECT(!VerifyManifestSignature(manifest, "", pub, &error));
+  ODR_EXPECT(error.find("signature") != std::string::npos);
+  ODR_EXPECT(!VerifyManifestSignature(manifest, "not base64 !!", pub, &error));
+  ODR_EXPECT(!VerifyManifestSignature(manifest, Base64Encode(std::vector<uint8_t>(32, 0)),
+                                      pub, &error));
+  // A tampered asset (valid base64, wrong bytes) fails verification.
+  std::vector<uint8_t> other_sig = sig;
+  other_sig[0] ^= 0x80;
+  ODR_EXPECT(!VerifyManifestSignature(
+      manifest, Base64Encode(other_sig), pub, &error));
+  ODR_EXPECT(error.find("does not verify") != std::string::npos);
+  // Base64 invalid padding.
+  std::vector<uint8_t> decoded;
+  ODR_EXPECT(!Base64Decode("A===", &decoded));
+  ODR_EXPECT(!Base64Decode("AA=A", &decoded));
+}
+
+ODR_TEST(PinnedUpdateKeyShape) {
+  ODR_EXPECT(HexDecode(PinnedUpdateKeyHex(), nullptr) == false);  // no buffer
+  std::vector<uint8_t> key;
+  ODR_EXPECT(HexDecode(PinnedUpdateKeyHex(), &key));
+  ODR_EXPECT(key.size() == kEd25519PublicKeyBytes);
+  std::vector<uint8_t> via_api;
+  std::string error;
+  ODR_EXPECT(PinnedUpdateKey(&via_api, &error));
+  ODR_EXPECT(via_api == key);
+}
+
+// ---------------- test mode (ODRYSS_UPDATE_TEST) ----------------
+
+void SetEnvVar(const char* name, const char* value) {
+#ifdef _WIN32
+  _putenv_s(name, value ? value : "");
+#else
+  if (value) setenv(name, value, 1); else unsetenv(name);
+#endif
+}
+
+ODR_TEST(TestModeAllowsLoopbackOnlyInDev) {
+  const std::string loop = "http://127.0.0.1:8080/dl/pkg.zip";
+  // Default (production): plain http is always refused, even on loopback.
+  ODR_EXPECT(CheckDownloadUrl(loop, "ayoItzzseb", "ODRYSS") ==
+             UrlCheck::kNotHttps);
+  ODR_EXPECT(!UpdateConfig::TestMode());
+
+  SetEnvVar("ODRYSS_UPDATE_TEST", "1");
+  ODR_EXPECT(UpdateConfig::TestMode());
+  ODR_EXPECT(CheckDownloadUrl(loop, "ayoItzzseb", "ODRYSS") == UrlCheck::kOk);
+  // Loopback on another host name or a non-loopback host is still refused.
+  ODR_EXPECT(CheckDownloadUrl("http://example.com:8080/pkg.zip", "ayoItzzseb",
+                              "ODRYSS") == UrlCheck::kNotHttps);
+  ODR_EXPECT(CheckDownloadUrl("http://127.0.0.1/pkg.zip", "ayoItzzseb",
+                              "ODRYSS") == UrlCheck::kNotHttps);
+
+  // API base override only takes effect in test mode and only loopback/http(s).
+  SetEnvVar("ODRYSS_UPDATE_API_BASE", "http://127.0.0.1:8080");
+  UpdateConfig cfg = UpdateConfig::FromEnvironment();
+  ODR_EXPECT(cfg.ApiBase() == "http://127.0.0.1:8080");
+  SetEnvVar("ODRYSS_UPDATE_API_BASE", "http://example.com");
+  cfg = UpdateConfig::FromEnvironment();
+  ODR_EXPECT(cfg.ApiBase().find("api.github.com") != std::string::npos);
+  SetEnvVar("ODRYSS_UPDATE_API_BASE", "");
+  SetEnvVar("ODRYSS_UPDATE_TEST", "");
+  SetEnvVar("ODRYSS_UPDATE_API_BASE", "");
+  cfg = UpdateConfig::FromEnvironment();
+  ODR_EXPECT(cfg.ApiBase().find("https://api.github.com/") == 0);
+  ODR_EXPECT(CheckDownloadUrl(loop, "ayoItzzseb", "ODRYSS") ==
+             UrlCheck::kNotHttps);
 }
 
 ODR_TEST(ConfigDefaultsAndOverrides) {

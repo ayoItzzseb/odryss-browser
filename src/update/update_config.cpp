@@ -31,7 +31,25 @@ UpdateConfig UpdateConfig::FromEnvironment() {
       cfg.repo_name = s.substr(slash + 1);
     }
   }
+  // Test mode only: point the API at a local loopback server that serves the
+  // same JSON shape as GitHub's /releases endpoint.
+  if (TestMode()) {
+    const char* base = std::getenv("ODRYSS_UPDATE_API_BASE");
+    if (base && *base) {
+      std::string b(base);
+      while (!b.empty() && b.back() == '/') b.pop_back();
+      bool loopback = b.rfind("http://127.0.0.1:", 0) == 0 ||
+                      b.rfind("http://localhost:", 0) == 0;
+      bool https = b.rfind("https://", 0) == 0;
+      if (loopback || https) cfg.api_base_override = b;
+    }
+  }
   return cfg;
+}
+
+bool UpdateConfig::TestMode() {
+  const char* v = std::getenv("ODRYSS_UPDATE_TEST");
+  return v && *v && std::string(v) != "0";
 }
 
 std::string UpdateConfig::ApiBase() const {

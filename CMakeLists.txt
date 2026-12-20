@@ -25,7 +25,7 @@ project(odryss LANGUAGES C CXX)
 # variable is honored for every target created in this scope.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-set(ODRYSS_VERSION "0.9.10" CACHE STRING "ODRYSS application version")
+set(ODRYSS_VERSION "0.9.11" CACHE STRING "ODRYSS application version")
 option(ODRYSS_ENABLE_SANDBOX "Link the CEF sandbox on Windows (strongly recommended)" ON)
 option(ODRYSS_BUILD_TESTS "Build unit tests" ON)
 
@@ -40,6 +40,7 @@ include_directories(
   ${CEF_ROOT}
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tweetnacl
 )
 
 if(OS_WINDOWS)
@@ -70,6 +71,7 @@ set(ODRYSS_CORE_SRCS
   src/bookmarks/bookmark_service.cpp
   src/navigation/search_engines.cpp
   src/navigation/url_utils.cpp
+  src/navigation/zoom_utils.cpp
   src/privacy/filter_rules.cpp
   src/privacy/privacy_engine.cpp
   src/privacy/permissions_service.cpp
@@ -79,6 +81,7 @@ set(ODRYSS_CORE_SRCS
   src/update/release_selector.cpp
   src/update/semver.cpp
   src/update/update_config.cpp
+  src/update/update_key.cpp
   src/update/update_manifest.cpp
   src/update/update_service.cpp
   src/update/url_guard.cpp
@@ -92,6 +95,7 @@ set(ODRYSS_CORE_SRCS
 set(ODRYSS_WINDOWS_SRCS
   src/app/main_win.cpp
   src/platform/clipboard_win.cpp
+  src/platform/crash_handler_win.cpp
   src/platform/paths_win.cpp
   src/platform/process_stats_win.cpp
   src/platform/window_drag_win.cpp
@@ -101,6 +105,7 @@ set(ODRYSS_WINDOWS_SRCS
 set(ODRYSS_LINUX_SRCS
   src/app/main_linux.cpp
   src/platform/clipboard_linux.cpp
+  src/platform/crash_handler_linux.cpp
   src/platform/paths_linux.cpp
   src/platform/process_stats_linux.cpp
   src/platform/window_drag_linux.cpp
@@ -122,6 +127,7 @@ set(ODRYSS_TEST_ONLY_SRCS
   src/history/history_service.cpp
   src/navigation/search_engines.cpp
   src/navigation/url_utils.cpp
+  src/navigation/zoom_utils.cpp
   src/privacy/filter_rules.cpp
   src/privacy/privacy_engine.cpp
   src/privacy/permissions_service.cpp
@@ -130,6 +136,7 @@ set(ODRYSS_TEST_ONLY_SRCS
   src/update/release_selector.cpp
   src/update/semver.cpp
   src/update/update_config.cpp
+  src/update/update_key.cpp
   src/update/update_manifest.cpp
   src/update/url_guard.cpp
   src/util/http_server.cpp
@@ -137,6 +144,21 @@ set(ODRYSS_TEST_ONLY_SRCS
   src/util/log.cpp
   src/util/strings.cpp
 )
+
+# ---------------------------------------------------------------------------
+# Crypto (Ed25519) shared by the browser, the unit tests and the signer tool
+# ---------------------------------------------------------------------------
+add_library(odryss_crypto STATIC
+  third_party/tweetnacl/tweetnacl.c
+  src/update/ed25519.cpp
+)
+target_include_directories(odryss_crypto PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/src
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tweetnacl
+)
+if(OS_WINDOWS)
+  target_link_libraries(odryss_crypto PUBLIC bcrypt)
+endif()
 
 # ---------------------------------------------------------------------------
 # Main target (Windows: client DLL + CEF bootstrap launcher; Linux: exe)
@@ -157,7 +179,8 @@ if(OS_WINDOWS)
   set_target_properties(odryss PROPERTIES PREFIX "")  # odryss.dll, not libodryss.dll
   target_link_libraries(odryss PRIVATE libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS})
   # Updater platform layer: HTTPS via WinHTTP (Schannel), SHA-256 via CNG.
-  target_link_libraries(odryss PRIVATE winhttp bcrypt)
+  # dbghelp: crash handler minidumps (MiniDumpWriteDump).
+  target_link_libraries(odryss PRIVATE winhttp bcrypt dbghelp)
   # Sandbox support comes from CEF's bootstrap.exe (copied next to the DLL).
   add_custom_command(TARGET odryss POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -178,6 +201,7 @@ target_compile_definitions(odryss PRIVATE
   ODRYSS_VERSION="${ODRYSS_VERSION}"
   ODRYSS_CEF_VERSION="${CEF_VERSION}"
 )
+target_link_libraries(odryss PRIVATE odryss_crypto)
 
 # ---------------------------------------------------------------------------
 # SQLite (used by the main executable and the tests)
@@ -229,6 +253,7 @@ if(ODRYSS_BUILD_TESTS)
     tests/unit/test_bookmarks.cpp
     tests/unit/test_settings.cpp
     tests/unit/test_update.cpp
+    tests/unit/test_zoom.cpp
   )
   add_executable(odryss_tests ${ODRYSS_TEST_SRCS})
   target_compile_features(odryss_tests PRIVATE cxx_std_17)
@@ -237,7 +262,43 @@ if(ODRYSS_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite
   )
-  target_link_libraries(odryss_tests PRIVATE odryss_sqlite)
+  target_link_libraries(odryss_tests PRIVATE odryss_sqlite odryss_crypto)
   target_sources(odryss_tests PRIVATE ${ODRYSS_TEST_ONLY_SRCS})
   add_test(NAME odryss_unit COMMAND odryss_tests)
 endif()
+
+# ---------------------------------------------------------------------------
+# Release / test tooling (console executables, no CEF dependency)
+# ---------------------------------------------------------------------------
+add_executable(odryss_sign src/tools/odr_sign.cpp)
+target_link_libraries(odryss_sign PRIVATE odryss_crypto)
+set_target_properties(odryss_sign PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools"
+  CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+
+# Update pipeline probe + loopback release server (scripts/test-updater.ps1).
+set(ODRYSS_PROBE_SRCS
+  src/tools/odr_update_probe.cpp
+  src/update/release_selector.cpp
+  src/update/semver.cpp
+  src/update/update_config.cpp
+  src/update/update_key.cpp
+  src/update/update_manifest.cpp
+  src/update/url_guard.cpp
+  src/util/json.cpp
+  src/util/log.cpp
+  src/util/strings.cpp
+)
+if(OS_WINDOWS)
+  list(APPEND ODRYSS_PROBE_SRCS src/update/update_platform_win.cpp)
+elseif(OS_LINUX)
+  list(APPEND ODRYSS_PROBE_SRCS src/update/update_platform_stub.cpp)
+endif()
+add_executable(odryss_update_probe ${ODRYSS_PROBE_SRCS})
+target_link_libraries(odryss_update_probe PRIVATE odryss_crypto)
+if(OS_WINDOWS)
+  target_link_libraries(odryss_update_probe PRIVATE ws2_32 winhttp bcrypt)
+endif()
+set_target_properties(odryss_update_probe PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools"
+  CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)

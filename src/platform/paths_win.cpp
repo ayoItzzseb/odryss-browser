@@ -3,6 +3,8 @@
 
 #include <shlobj.h>
 
+#include <cstdlib>
+
 #include "util/log.h"
 #include "util/strings.h"
 
@@ -18,6 +20,12 @@ std::string GetExeDir() {
 }
 
 std::string GetUserDir() {
+  // Test/dev override: lets scripts/test-updater.ps1 (and the crash-recovery
+  // test) run a fully isolated profile without touching the real
+  // %LOCALAPPDATA%\ODRYSS data. Unset in normal use.
+  if (const char* override_dir = std::getenv("ODRYSS_USER_DIR")) {
+    if (*override_dir) return std::string(override_dir);
+  }
   PWSTR known = nullptr;
   std::string base;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &known))) {

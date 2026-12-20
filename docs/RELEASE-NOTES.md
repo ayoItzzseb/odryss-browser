@@ -1,5 +1,116 @@
 # ODRYSS release notes
 
+## v0.9.11 — signed updates, find bar, per-site zoom, crash recovery
+
+This release adds the three missing browsing features and closes the biggest
+gap in the update system: update manifests are now signed with Ed25519.
+
+### Signed update manifests
+
+* **The manifest is authenticated, not just hashed.** Every release now ships
+  a fourth asset, `update-manifest.json.sig`: a detached Ed25519 signature
+  over the exact bytes of `update-manifest.json`. The client verifies it
+  against a public key compiled into the browser (`src/update/update_key.cpp`)
+  **before** the manifest is parsed. A tampered manifest, a signature made by
+  a different key, a missing `.sig` asset or a failed download of it all
+  reject the release; the release selector ignores any release that does not
+  list all four assets. This means someone who can publish to the repository
+  (a compromised GitHub account, a stolen token) still cannot push an update
+  that installed browsers will accept without the private key.
+* **Crypto:** public-domain TweetNaCl vendored in `third_party/tweetnacl/`
+  behind `src/update/ed25519.*` — no OpenSSL/BCrypt key API dependency, no new
+  runtime DLL. Keys are standard Ed25519 (RFC 8032) and the pinned key was
+  generated with OpenSSL and cross-checked. Provenance, file hashes and the
+  two local edits are in `third_party/tweetnacl/README.md`; attribution is in
+  `assets/licenses/THIRD_PARTY_NOTICES.txt`.
+* **Tooling:** `odryss_sign` (`build/tools/Release/odryss_sign.exe`) does
+  `keygen`, `sign` and `verify`. `scripts/make_update_manifest.ps1` requires a
+  signing key and never writes an unsigned manifest. `.github/workflows/release.yml`
+  reads the key from the `ODRYSS_SIGNING_KEY` repository secret, signs, deletes
+  the temporary key file and uploads the `.sig` asset with the release.
+* **Offline end-to-end test:** `scripts/test-updater.ps1` (22 checks) builds a
+  throwaway key, a real signed manifest and a real package, serves them from a
+  loopback server in GitHub API shape, and drives the real update pipeline
+  (`odryss_update_probe`): signed release accepted → tampered manifest rejected
+  → release without `.sig` ignored → unreachable `.sig` fails closed → wrong
+  key rejected → up to date reported → real `apply_update.ps1` swap →
+  relaunched browser writes the health marker. Test-only environment switches
+  (`ODRYSS_UPDATE_TEST`, `ODRYSS_UPDATE_API_BASE`, `ODRYSS_UPDATE_PUBKEY`) are
+  documented in `docs/AUTO_UPDATER.md`; see `docs/UPDATE_SECURITY.md` for the
+  threat model, key custody and rotation.
+* **New unit tests (6 + 3 zoom, 67 total):** the release selector requires
+  the `.sig` asset; Ed25519 against the RFC 8032 test vector; sign/verify plus
+  tamper rejection; signature-asset and key-file parsing; the pinned key is a
+  valid 32-byte key; the test-mode loopback exception is honored only when
+  `ODRYSS_UPDATE_TEST` is set and never for remote hosts.
+
+### Find in page
+
+* `Ctrl+F` on a web page opens a find bar in the chrome strip (the strip grows
+  from 76 to 110 DIP while it is visible and the page view shrinks to match).
+  The search string is highlighted in-page; the bar shows `current/total`,
+  `Enter` / `Shift+Enter` (or the arrows) step through matches, `Esc` or the
+  close button dismisses it. The bar closes on tab switch and the search stops
+  when closed. New bridge methods: `find.open`, `find.close`, `find.query`,
+  `find.stop`; `CefFindHandler::OnFindResult` feeds the count.
+* The `Ctrl+F` arrives in the page process, so the content view calls
+  `OpenFindBar()` on its owning window, which asks the chrome page to focus
+  the bar via `window.odryss.focusFind()` → the `odryss-find-open` DOM event.
+  The chrome page owns bar visibility (so it can never get out of sync with
+  the native layout).
+
+### Per-site zoom
+
+* `Ctrl+Plus`, `Ctrl+Minus` and `Ctrl+0` zoom the active tab through Chromium's
+  standard presets (25 % → 500 %), show a short toast with the new percentage,
+  and persist the level **per host** in settings as `zoom.<lowercase host>`.
+  The zoom is reapplied when a page in that host finishes loading, on
+  same-document address changes and when the tab becomes active. `Ctrl+0`
+  clears the stored entry. Internal `odryss://` pages and the chrome strip are
+  never zoomed.
+* New helpers: `src/navigation/zoom_utils.*` (presets, clamping, percent ↔
+  CEF level conversion, settings key) with unit tests; bridge methods
+  `zoom.change` / `zoom.get` and the `zoom.changed` event.
+
+### Crash handler and restore after a crash
+
+* An unhandled exception, `std::terminate` or `abort` in the browser process
+  now writes a minidump (`logs\crash-<stamp>.dmp` via `MiniDumpWriteDump`) and
+  a readable `logs\crash-pending.txt` (time, kind, exception code, faulting
+  module+offset, dump path), appends a line to `odryss.log` and leaves the
+  `logs\session.running` marker behind. The diagnostics page shows the last
+  crash record.
+* On the next start, a leftover `session.running` marker means the previous
+  run ended uncleanly: the saved session is restored **even if
+  "restore session" is turned off**, and the chrome UI shows a one-time "ODRYSS
+  didn't shut down properly — your tabs were restored" notice
+  (`session.takeCrashNotice`). A clean exit removes the marker.
+* Linux records `crash-pending.txt` and the marker (no minidump writer yet).
+* **Clean-exit session restore was broken and is fixed:** closing the last
+  window ran `TabManager` persistence while the window was being destroyed,
+  overwriting `session_tabs` with an empty list, so a normal restart restored
+  nothing. `MainWindow::OnWindowClosing` now persists the final state and then
+  calls `TabManager::BeginWindowClose()` to suppress further writes during
+  teardown. A restored tab also now shows its URL in the omnibox (previously
+  the first repaint skipped it) and gets its stored zoom applied.
+* **Test:** `scripts/test-crash.ps1` (21 checks) starts the real browser with
+  `ODRYSS_TEST_CRASH=<access-violation|terminate|abort>` (armed 5 s after
+  startup), then verifies the crash artifacts, the marker, forced restore with
+  `session.restore=0`, the one-time notice and the clean-shutdown exit code 0.
+
+### Verification for this release
+
+* `odryss_tests.exe`: **67 passed, 0 failed** (58 before; +9 new cases: six
+  for the signed-update pipeline and three for zoom).
+* `scripts/test-updater.ps1`: **22 checks passed**.
+* `scripts/test-crash.ps1`: **21 checks passed** (access-violation run).
+* Runtime GUI check on the Windows build with real key input: `Ctrl+F` opens
+  and focuses the bar, highlights matches, count `1/4`, `Enter` advances,
+  `Esc` closes; `Ctrl+Plus` twice shows 125 %, persists `zoom.127.0.0.1=125`,
+  survives relaunch, `Ctrl+0` resets to 100 % and clears the row; after a
+  normal close and relaunch the tab, its URL in the omnibox and its zoom come
+  back.
+
 ## v0.9.10 — the window can be dragged again
 
 **The frameless window could not be moved at all.** Root cause was a three-part

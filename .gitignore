@@ -42,6 +42,12 @@ dist/
 Thumbs.db
 .DS_Store
 
+# Update signing keys NEVER belong in the repository (CI reads the private
+# key from the ODRYSS_SIGNING_KEY secret; keep your own copy outside the tree)
+*.key
+*.pem
+odryss-update-signing*
+
 # Logs and profiles
 *.log
 profile/

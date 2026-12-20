@@ -41,6 +41,13 @@ constexpr int kKeyD = 0x44;   // 'D'
 constexpr int kKeyH = 0x48;   // 'H'
 constexpr int kKeyJ = 0x4A;   // 'J'
 constexpr int kKeyI = 0x49;   // 'I'
+constexpr int kKeyF = 0x46;   // 'F'
+constexpr int kKey0 = 0x30;   // '0'
+constexpr int kKeyNum0 = 0x60;      // Numpad 0
+constexpr int kKeyPlus = 0xBB;      // '=' / '+' key
+constexpr int kKeyMinus = 0xBD;     // '-' key
+constexpr int kKeyAdd = 0x6B;       // Numpad '+'
+constexpr int kKeySubtract = 0x6D;  // Numpad '-'
 constexpr int kKeyTab = 0x09;
 constexpr int kKeyDelete = 0x2E;
 constexpr int kKeyEsc = 0x1B;
@@ -202,7 +209,26 @@ void ClientHandler::OnLoadEnd(CefRefPtr<CefBrowser> browser,
     if (AppContext::TryInstance()) {
       AppContext::instance().history()->AddVisit(url, title);
     }
+    // Per-site zoom is applied on every completed main-frame load so a saved
+    // level always wins over whatever the site (or a redirect) did.
+    owner_window_->ApplySiteZoom(browser, url);
   }
+}
+
+void ClientHandler::OnFindResult(CefRefPtr<CefBrowser> browser, int identifier,
+                                 int count, const CefRect& selectionRect,
+                                 int activeMatchOrdinal, bool finalUpdate) {
+  if (role_ != Role::kContent || !owner_window_) return;
+  // Only the active tab owns the visible find bar; other tabs' sessions are
+  // stopped when they are left, so stale results are dropped here too.
+  if (owner_window_->tabs()->ActiveTabId() != tab_id_) return;
+  auto ev = json::Value::Object();
+  ev->Set("identifier", json::MakeInt(identifier));
+  ev->Set("count", json::MakeInt(count));
+  ev->Set("ordinal", json::MakeInt(activeMatchOrdinal));
+  ev->Set("finalUpdate", json::MakeBool(finalUpdate));
+  ev->Set("tabId", json::MakeInt(tab_id_));
+  AppContext::instance().events().Notify("find.result", ev->Serialize());
 }
 
 void ClientHandler::OnLoadError(CefRefPtr<CefBrowser> browser,
@@ -230,6 +256,9 @@ void ClientHandler::OnAddressChange(CefRefPtr<CefBrowser> browser,
     last_page_url_ = u;
     owner_window_->tabs()->OnTabUrlChanged(tab_id_, u);
     owner_window_->UpdateWindowTitle();
+    // Per-site zoom follows the host, including same-document navigations
+    // that never trigger OnLoadEnd.
+    owner_window_->ApplySiteZoom(browser, u);
   }
 }
 
@@ -314,12 +343,19 @@ bool ClientHandler::HandleShortcut(CefRefPtr<CefBrowser> browser, int key_code,
                                          CefBrowserSettings(), CefPoint());
         return true;
       case kKeyL: owner_window_->FocusOmnibox(); return true;
+      case kKeyF: owner_window_->OpenFindBar(); return true;
+      case kKeyPlus: case kKeyAdd: owner_window_->ZoomActiveTab(1); return true;
+      case kKeyMinus: case kKeySubtract: owner_window_->ZoomActiveTab(-1); return true;
+      case kKey0: case kKeyNum0: owner_window_->ZoomActiveTab(0); return true;
       default: return false;
     }
   }
   if (ctrl && shift) {
     switch (key_code) {
       case kKeyT: tabs->ReopenClosedTab(); return true;
+      // Ctrl+Shift+'=' is how '+' is typed on most layouts.
+      case kKeyPlus: case kKeyAdd: owner_window_->ZoomActiveTab(1); return true;
+      case kKeyMinus: case kKeySubtract: owner_window_->ZoomActiveTab(-1); return true;
       case kKeyDelete:
         owner_window_->OpenSettingsPage("privacy");
         return true;

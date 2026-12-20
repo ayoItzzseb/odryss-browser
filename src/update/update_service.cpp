@@ -13,8 +13,10 @@
 
 #include "app/app_context.h"  // BridgeEvents
 #include "platform/paths.h"
+#include "update/ed25519.h"
 #include "update/release_selector.h"
 #include "update/semver.h"
+#include "update/update_key.h"
 #include "update/update_manifest.h"
 #include "update/update_platform.h"
 #include "util/json.h"
@@ -249,6 +251,7 @@ void UpdateService::WorkerCheck() {
     available_.published_at = sel.published_at;
     available_.prerelease = sel.prerelease;
     available_.manifest_url = sel.manifest_url;
+    available_.signature_url = sel.signature_url;
     available_.package_url = sel.package_url;
     available_.checksums_url = sel.checksums_url;
     package_path_ = PathJoin(UpdateDir(),
@@ -289,10 +292,12 @@ void UpdateService::Snooze() {
 }
 
 void UpdateService::WorkerDownload() {
-  std::string manifest_url, package_url, checksums_url, package_path;
+  std::string manifest_url, signature_url, package_url, checksums_url,
+      package_path;
   {
     std::lock_guard<std::mutex> lock(mu_);
     manifest_url = available_.manifest_url;
+    signature_url = available_.signature_url;
     package_url = available_.package_url;
     checksums_url = available_.checksums_url;
     package_path = package_path_;
@@ -301,6 +306,11 @@ void UpdateService::WorkerDownload() {
     error_.clear();
   }
   if (package_path.empty()) return;
+  if (signature_url.empty()) {
+    SetState(State::kFailed,
+             "this release has no manifest signature - refusing to update");
+    return;
+  }
 
   Channel channel = Channel::kStable;
   ChannelFromName(settings_ ? settings_->GetString(kKeyChannel, "stable")
@@ -308,11 +318,31 @@ void UpdateService::WorkerDownload() {
 
   SetState(State::kDownloading);
 
-  // 1) Manifest: fetch, parse, validate every field.
+  // 1) Manifest + detached signature. The signature is checked over the exact
+  //    manifest bytes BEFORE the manifest is parsed or trusted.
   HttpResponse m = HttpGet(manifest_url, {}, 20000);
   if (!m.ok || m.status != 200 || m.body.empty()) {
     SetState(State::kFailed, "could not download the update manifest (HTTP " +
                                  std::to_string(m.status) + ")");
+    return;
+  }
+  HttpResponse sig_resp = HttpGet(signature_url, {}, 20000);
+  if (!sig_resp.ok || sig_resp.status != 200 || sig_resp.body.empty()) {
+    SetState(State::kFailed,
+             "could not download the update manifest signature (HTTP " +
+                 std::to_string(sig_resp.status) + ")");
+    return;
+  }
+  std::vector<uint8_t> pubkey;
+  std::string key_error;
+  if (!PinnedUpdateKey(&pubkey, &key_error)) {
+    SetState(State::kFailed, "update signing key unavailable: " + key_error);
+    return;
+  }
+  std::string sig_error;
+  if (!VerifyManifestSignature(m.body, sig_resp.body, pubkey, &sig_error)) {
+    SetState(State::kFailed, "update manifest rejected: " + sig_error +
+                                 " - refusing to trust this release");
     return;
   }
   UpdateManifest manifest;
@@ -516,6 +546,8 @@ std::string UpdateService::StatusJson() {
           settings_ ? settings_->GetBool(kKeyNotify, true) : true));
   obj->Set("repo", json::MakeString(cfg_.RepoSlug()));
   obj->Set("releasesPage", json::MakeString(cfg_.ReleasesPageUrl()));
+  obj->Set("signingKey", json::MakeString(PinnedUpdateKeyHex()));
+  obj->Set("testMode", json::MakeBool(UpdateConfig::TestMode()));
   obj->Set("lastCheckMs", json::MakeInt(cache_.last_check_ms));
   obj->Set("lastSuccessMs", json::MakeInt(cache_.last_success_ms));
   obj->Set("lastInstalledVersion",

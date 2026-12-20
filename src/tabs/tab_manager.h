@@ -94,6 +94,9 @@ class TabManager {
   void PersistSession();
   /// Restores the session saved for this window slot. Returns tab count.
   int RestoreSession(bool restore_enabled);
+  /// Marks the window as closing. Tabs destroyed by the window teardown must
+  /// not overwrite the session that CanClose() just saved with an empty one.
+  void BeginWindowClose() { suppress_persist_ = true; }
 
   // ----- Favicon lookup for UI -----
   std::string FaviconPathFor(const std::string& host);
@@ -129,6 +132,7 @@ class TabManager {
   std::deque<ClosedTab> closed_tabs_;
   int64_t active_id_ = 0;
   int64_t next_id_ = 1;
+  bool suppress_persist_ = false;
 };
 
 }  // namespace odr

@@ -30,6 +30,11 @@ struct UpdateConfig {
 
   static UpdateConfig FromEnvironment();
 
+  /// True when ODRYSS_UPDATE_TEST=1. Developer switch that lets the updater
+  /// talk to a loopback test server (plain http on 127.0.0.1) and accept a
+  /// throwaway signing key (ODRYSS_UPDATE_PUBKEY). Never set in production.
+  static bool TestMode();
+
   std::string RepoSlug() const { return repo_owner + "/" + repo_name; }
   std::string ApiBase() const;
   /// GET .../releases?per_page=30 - public, unauthenticated.

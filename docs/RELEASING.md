@@ -24,6 +24,34 @@ loop you can repeat for every release.
    which it declares itself — nothing else to configure). The workflow file
    is `.github/workflows/release.yml`.
 
+4. **Add the update signing key as a repository secret.** Releases are
+   rejected by every ODRYSS build unless `update-manifest.json` carries a
+   valid **Ed25519** signature from the pinned key in
+   `src/update/update_key.cpp`. The workflow reads the private key from the
+   secret `ODRYSS_SIGNING_KEY` (base64 of the key file) and fails if it is
+   missing.
+
+   ```
+   # base64 of the key file, one line:
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\odryss-update-signing.key")) > "$env:TEMP\odryss-key.b64"
+   gh secret set ODRYSS_SIGNING_KEY --repo ayoItzzseb/odryss-browser < "$env:TEMP\odryss-key.b64"
+   Remove-Item "$env:TEMP\odryss-key.b64"
+   ```
+
+   Verify the public half matches the pinned key before you ship anything:
+
+   ```
+   build\tools\Release\odryss_sign.exe verify <public.key> update-manifest.json update-manifest.json.sig
+   ```
+
+   The pinned public key is in `src/update/update_key.cpp`
+   (`decb2a62e5beaf6200328d35fcb08a6ec4d89615f7b2c535e12b64b7bea0f57d`).
+   If you need a new key pair: `build\tools\Release\odryss_sign.exe keygen
+   secret.key public.key` — or generate it with OpenSSL Ed25519 — and see
+   "Key rotation" in [UPDATE_SECURITY.md](UPDATE_SECURITY.md) before changing
+   the pinned key. **Never commit `*.key` / `*.pem`** (`.gitignore` blocks
+   them) and never store the secret in a release asset.
+
 ## Publishing a release (the repeatable part)
 
 ### 1. Update the version in three places
@@ -50,14 +78,18 @@ workflow. Pushing an ordinary commit (no tag) never creates a release.
 ### 3. Review and publish the draft
 
 The workflow now builds ODRYSS on a clean Windows runner, runs the unit
-tests, packages the portable build, computes checksums and creates a
-**draft release** with three assets:
+tests, packages the portable build, computes checksums, signs the manifest and
+creates a **draft release** with four assets:
 
 ```
 odryss-windows-x64-vX.Y.Z.zip     the update package
 checksums.txt                     SHA-256 of that exact zip
 update-manifest.json              what the updater reads
+update-manifest.json.sig          Ed25519 signature over the manifest (pinned key)
 ```
+
+If the signing secret is missing the run fails before creating the release —
+an unsigned release would be ignored by every ODRYSS client.
 
 Watch the run under the *Actions* tab (the first run downloads CEF ~173 MB;
 later runs reuse the cache). When it finishes, open the *Releases* page:
@@ -79,11 +111,18 @@ channel `beta`. Stable-channel installations ignore it; users who switch to
 Settings → Updates → channel *Beta* get it. To move a beta to stable, tag
 the same code as a final version (e.g. `v1.1.0`).
 
-### First release after this document
+### Release checklist
 
-Your first real release will be **v0.9.5** (this codebase). Pushing that tag
-produces the draft; publishing it gives every existing 0.9.x installation a
-working in-browser update path for all future versions.
+- [ ] version bumped in `CMakeLists.txt`, `resources/win/odryss.rc` and
+      `docs/RELEASE-NOTES.md`
+- [ ] `odryss_tests.exe` passes (67/67)
+- [ ] optionally: `scripts\test-updater.ps1` and `scripts\test-crash.ps1` pass
+- [ ] `ODRYSS_SIGNING_KEY` secret matches the pinned key in `update_key.cpp`
+- [ ] tag pushed → draft has all four assets incl. `update-manifest.json.sig`
+- [ ] draft reviewed, then **Publish release**
+- [ ] test the real updater from the previous version: *Check for updates* →
+      update pill → *Restart and update* (or run the new release's installer
+      zip once and let the next release update it)
 
 ## Rolling back a bad release
 
@@ -112,7 +151,25 @@ canonical update payload.
 
 ## Secrets
 
-The workflow requires **no repository secrets**. Release creation uses the
-temporary `GITHUB_TOKEN` granted to the job. The updater in the browser
-never authenticates to GitHub at all (public API only), so there is nothing
-to leak from client builds.
+One repository secret is required: **`ODRYSS_SIGNING_KEY`** — base64 of the
+Ed25519 secret key file (see one-time setup step 4). It is only exposed to the
+`release.yml` workflow for the manifest-signing step, is written to a
+temporary file for the duration of that step, and is deleted immediately
+afterwards. It is never placed in the package or the client.
+
+Release creation uses the temporary `GITHUB_TOKEN` granted to the job. The
+updater in the browser never authenticates to GitHub at all (public API only),
+so there is nothing to leak from client builds. The public key in
+`src/update/update_key.cpp` is not a secret.
+
+### If the signing key leaks
+
+1. Generate a new key pair and prepare a transition release as described in
+   "Key rotation" in [UPDATE_SECURITY.md](UPDATE_SECURITY.md).
+2. Replace `ODRYSS_SIGNING_KEY` with the new key once the transition release
+   is published.
+3. Delete any draft/asset that the leaked key signed.
+
+A leaked key does **not** let an attacker push a release without repository
+write access, but combined with a compromised GitHub account it defeats the
+signature check — rotate promptly.

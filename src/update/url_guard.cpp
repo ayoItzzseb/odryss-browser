@@ -1,6 +1,7 @@
 // ODRYSS - Download URL allow-list implementation. See url_guard.h.
 #include "update/url_guard.h"
 
+#include "update/update_config.h"
 #include "util/strings.h"
 
 namespace odr {
@@ -47,7 +48,6 @@ bool ParseUrl(const std::string& url, std::string* scheme, std::string* host,
     port->clear();
   }
   if (host->empty()) return false;
-  if (!port->empty() && *port != "443") return false;  // https default only
   // IPv6 literals and hosts with underscores/whitespace are rejected by the
   // allow-list below anyway; reject obvious control characters everywhere.
   for (char c : url) {
@@ -80,7 +80,19 @@ UrlCheck CheckDownloadUrl(const std::string& url, const std::string& owner,
   if (!ParseUrl(url, &scheme, &host, &port, &path)) {
     return UrlCheck::kMalformed;
   }
+
+  // Developer test mode (ODRYSS_UPDATE_TEST=1): plain http to the loopback
+  // interface is allowed so the whole updater can be exercised against a
+  // local server. The signature check is unaffected and still mandatory.
+  if (UpdateConfig::TestMode()) {
+    if (scheme == "http" && (host == "127.0.0.1" || host == "localhost") &&
+        !port.empty()) {
+      return UrlCheck::kOk;
+    }
+  }
+
   if (scheme != "https") return UrlCheck::kNotHttps;
+  if (!port.empty() && port != "443") return UrlCheck::kMalformed;
   if (!IsAllowedHost(host)) return UrlCheck::kBadHost;
 
   if (host == "github.com") {

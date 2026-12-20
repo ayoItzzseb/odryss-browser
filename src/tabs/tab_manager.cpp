@@ -413,6 +413,9 @@ void TabManager::OnTabLoadError(int64_t tab_id, const std::string& failed_url,
 }
 
 void TabManager::PersistSession() {
+  // Window teardown destroys the browsers after CanClose() saved the real
+  // session; those removals must not erase it.
+  if (suppress_persist_) return;
   if (!AppContext::TryInstance()) return;
   Database* db = AppContext::instance().db();
   if (!db || is_private_window_) return;
