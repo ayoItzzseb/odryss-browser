@@ -6,6 +6,14 @@
 
 The [ODRYSS v0.9.13 release](https://github.com/ayoItzzseb/odryss-browser/releases/tag/v0.9.13) is now published with its original four update assets: the Windows package, checksums, update manifest, and detached signature. Live Signal account linking still requires a manual check with `signal-cli` installed and a Signal phone account available.
 
+## v0.9.14 release draft verification
+
+[Release workflow 50921354535](https://github.com/ayoItzzseb/odryss-browser/actions/runs/50921354535) completed successfully for tag `v0.9.14` at commit `4988673`. The Windows build passed all 71 native tests, and Inno Setup compiled the per-user installer.
+
+The installed-app updater test passed all 24 checks. It silently installed Setup.exe into an isolated per-user directory, accepted and hash-verified a signed update, rejected tampered or invalid-signature cases, applied the package, relaunched ODRYSS, and confirmed the health marker.
+
+The unpublished [ODRYSS v0.9.14 draft](https://github.com/ayoItzzseb/odryss-browser/releases/tag/untagged-5dfe47621cdf09a0a169) contains five assets: Setup.exe, the updater ZIP, checksums, the manifest, and its detached signature. `checksums.txt` includes SHA-256 entries for both downloads. The published v0.9.13 release remains unchanged.
+
 Audit snapshot: repository commit `8197668` (`v0.9.11`), checked on 2026-12-21. Telegram and Signal are not implemented in this version; see [MESSAGING_INTEGRATION.md](MESSAGING_INTEGRATION.md) for the proposed design and feature-specific test gates.
 
 ## Checks completed for this audit
