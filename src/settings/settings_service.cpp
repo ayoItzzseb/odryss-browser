@@ -26,6 +26,10 @@ const std::map<std::string, std::string>& SettingsService::Defaults() {
       {kThirdPartyCookies, "0"},
       {kHistoryEnabled, "1"},
       {kHistoryRetentionDays, "90"},
+      {kTelegramNotifications, "0"},
+      {kTelegramCamera, "0"},
+      {kTelegramMicrophone, "0"},
+      {kSignalCliPath, ""},
 
       {kDefaultSearch, "google"},
       {kSearchSuggestions, "1"},

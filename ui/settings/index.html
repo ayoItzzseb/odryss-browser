@@ -94,6 +94,38 @@
           <div id="allowlist"></div>
         </span>
       </div>
+      <div class="section-title">Telegram side panel permissions</div>
+      <div class="sub">These permissions apply only to Telegram and are denied unless explicitly enabled.</div>
+      <div class="list-row">
+        <label for="s-telegram-notifications">Notifications</label>
+        <div class="spacer sub"></div>
+        <select id="s-telegram-notifications">
+          <option value="0">Blocked</option>
+          <option value="1">Allowed</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-telegram-camera">Camera</label>
+        <div class="spacer sub"></div>
+        <select id="s-telegram-camera">
+          <option value="0">Blocked</option>
+          <option value="1">Allowed</option>
+        </select>
+      </div>
+      <div class="list-row">
+        <label for="s-telegram-microphone">Microphone</label>
+        <div class="spacer sub"></div>
+        <select id="s-telegram-microphone">
+          <option value="0">Blocked</option>
+          <option value="1">Allowed</option>
+        </select>
+      </div>
+      <div class="section-title">Signal integration</div>
+      <div class="list-row">
+        <label for="s-signal-cli">signal-cli executable path</label>
+        <input type="text" id="s-signal-cli" style="flex:1" placeholder="Use signal-cli from PATH">
+      </div>
+      <div class="sub">Signal is an unofficial integration and requires signal-cli installed separately. Leave blank to search PATH.</div>
 
       <div class="section-title">Search</div>
       <div class="list-row">

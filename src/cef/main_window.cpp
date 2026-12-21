@@ -11,6 +11,7 @@
 #include "cef/window_manager.h"
 #include "navigation/url_utils.h"
 #include "navigation/zoom_utils.h"
+#include "platform/paths.h"
 #include "platform/window_drag.h"
 #include "settings/settings_service.h"
 #include "util/cef_task_util.h"
@@ -135,6 +136,24 @@ class MainWindow::TabViewDelegate : public CefBrowserViewDelegate {
   IMPLEMENT_REFCOUNTING(TabViewDelegate);
 };
 
+class MainWindow::TelegramViewDelegate : public CefBrowserViewDelegate {
+ public:
+  cef_runtime_style_t GetBrowserRuntimeStyle() override {
+    return CEF_RUNTIME_STYLE_ALLOY;
+  }
+
+  CefSize GetPreferredSize(CefRefPtr<CefView> view) override {
+    return CefSize(380, 1);
+  }
+
+  CefSize GetMinimumSize(CefRefPtr<CefView> view) override {
+    return CefSize(300, 1);
+  }
+
+ private:
+  IMPLEMENT_REFCOUNTING(TelegramViewDelegate);
+};
+
 MainWindow::MainWindow(int64_t slot, bool is_private)
     : slot_(slot), is_private_(is_private), tab_manager_(slot, is_private) {}
 
@@ -162,7 +181,7 @@ void MainWindow::Create(const std::string& start_url, bool restore_session) {
   window_ = CefWindow::CreateTopLevelWindow(this);
   window_->SetTitle("ODRYSS");
 
-  // Vertical box layout: chrome strip (fixed height) + active tab (flex).
+  // Vertical box layout: chrome strip + a horizontal content surface.
   CefBoxLayoutSettings box_settings;
   box_settings.horizontal = 0;
   box_settings.default_flex = 0;
@@ -178,6 +197,14 @@ void MainWindow::Create(const std::string& start_url, bool restore_session) {
   if (layout_) {
     layout_->SetFlexForView(chrome_view_, 0);
   }
+
+  content_panel_ = CefPanel::CreatePanel(nullptr);
+  CefBoxLayoutSettings content_settings;
+  content_settings.horizontal = 1;
+  content_settings.default_flex = 1;
+  content_layout_ = content_panel_->SetToBoxLayout(content_settings);
+  window_->AddChildView(content_panel_);
+  if (layout_) layout_->SetFlexForView(content_panel_, 1);
 
   tab_manager_.SetViewFactory(
       [this](Tab* tab, const std::string& url,
@@ -230,12 +257,10 @@ CefRefPtr<CefBrowserView> MainWindow::CreateTabView(
   auto view = CefBrowserView::CreateBrowserView(handler, load_url,
                                                 CefBrowserSettings(), nullptr,
                                                 context, delegate);
-  if (view && window_) {
-    window_->AddChildView(view);
+  if (view && content_panel_) {
+    content_panel_->AddChildView(view);
     view->SetVisible(false);
-    if (layout_) {
-      layout_->SetFlexForView(view, 1);
-    }
+    if (content_layout_) content_layout_->SetFlexForView(view, 1);
     tab_views_[tab->id] = view;
   }
   return view;
@@ -279,11 +304,46 @@ void MainWindow::ActivateTabView(CefRefPtr<CefBrowserView> view) {
     view->SetVisible(true);
     view->RequestFocus();
   }
+  if (content_layout_ && view)
+    content_layout_->SetFlexForView(view, 1);
   RepositionViews();
 }
 
+void MainWindow::EnsureTelegramView() {
+  if (telegram_view_ || !content_panel_ || is_private_ || !AppContext::TryInstance())
+    return;
+  CefRefPtr<CefRequestContext> context =
+      AppContext::instance().windows()->TelegramRequestContext();
+  auto handler = CefRefPtr<ClientHandler>(
+      new ClientHandler(ClientHandler::Role::kTelegram, this, 0, slot_));
+  telegram_view_ = CefBrowserView::CreateBrowserView(
+      handler, "https://web.telegram.org/k/", CefBrowserSettings(), nullptr,
+      context, CefRefPtr<TelegramViewDelegate>(new TelegramViewDelegate()));
+  if (!telegram_view_) return;
+  content_panel_->AddChildView(telegram_view_);
+  telegram_view_->SetVisible(false);
+  if (content_layout_) content_layout_->SetFlexForView(telegram_view_, 0);
+}
+
+bool MainWindow::SetTelegramPanelVisible(bool visible) {
+  if (is_private_) return false;
+  if (visible) EnsureTelegramView();
+  if (visible && !telegram_view_) return false;
+  telegram_panel_visible_ = visible;
+  if (telegram_view_) telegram_view_->SetVisible(visible);
+  if (content_layout_) {
+    if (active_tab_view_)
+      content_layout_->SetFlexForView(active_tab_view_, 1);
+    if (telegram_view_)
+      content_layout_->SetFlexForView(telegram_view_, 0);
+  }
+  if (visible && telegram_view_) telegram_view_->RequestFocus();
+  RepositionViews();
+  return true;
+}
+
 void MainWindow::RepositionViews() {
-  // Layout is owned by the window's vertical BoxLayout.
+  // The root vertical layout owns chrome/content; content is a nested row.
   if (window_) {
     window_->Layout();
   }
@@ -296,9 +356,11 @@ void MainWindow::LayoutKeeperTick() {
   if (chrome_view_) {
     layout_->SetFlexForView(chrome_view_, 0);
   }
-  if (active_tab_view_) {
-    layout_->SetFlexForView(active_tab_view_, 1);
-  }
+  if (content_panel_) layout_->SetFlexForView(content_panel_, 1);
+  if (active_tab_view_ && content_layout_)
+    content_layout_->SetFlexForView(active_tab_view_, 1);
+  if (telegram_view_ && content_layout_)
+    content_layout_->SetFlexForView(telegram_view_, 0);
   window_->Layout();
   PostToUIThreadDelayed([this]() { LayoutKeeperTick(); }, 1000);
 }

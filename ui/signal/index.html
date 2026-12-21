@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signal · ODRYSS</title>
+  <link rel="stylesheet" href="../shared/tokens.css">
+  <link rel="stylesheet" href="../shared/ipage.css">
+  <link rel="stylesheet" href="signal.css">
+  <script src="../shared/bridge.js"></script>
+  <script src="qrcode.js"></script>
+  <script src="signal.js" defer></script>
+</head>
+<body>
+  <main class="signal-page">
+    <header class="signal-head">
+      <div>
+        <h1>SIGNAL</h1>
+        <p class="muted">A local ODRYSS client powered by signal-cli</p>
+      </div>
+      <span id="service-status" class="status">Not connected</span>
+    </header>
+
+    <section class="card warning">
+      <strong>Unofficial integration</strong>
+      <p>Signal has no official web client. This feature uses the independent signal-cli project as a linked device. Install signal-cli first; ODRYSS does not include it. Linking and messaging still connect to Signal services.</p>
+      <p>Only text messages are currently shown. Calls, media transfer, reactions, edits, disappearing-message controls, and secure backup are not implemented.</p>
+    </section>
+
+    <section class="card">
+      <h2>Connect</h2>
+      <div class="actions">
+        <button id="start-service" class="primary">Start Signal service</button>
+        <button id="refresh-accounts">Refresh accounts</button>
+        <button id="stop-service">Stop</button>
+      </div>
+      <div class="field-row">
+        <label for="accounts">Linked account</label>
+        <select id="accounts"><option value="">No account loaded</option></select>
+      </div>
+      <div class="actions">
+        <button id="start-link">Link this browser</button>
+        <button id="finish-link" disabled>Finish linking</button>
+        <button id="copy-link" hidden>Copy pairing link</button>
+      </div>
+      <div id="pairing" class="pairing" hidden>
+        <canvas id="pairing-qr" aria-label="Signal device-link QR code"></canvas>
+        <p>Scan this QR code from Signal on your primary phone. It expires shortly. Keep this page open and then choose “Finish linking”.</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Contacts and groups</h2>
+      <div class="actions">
+        <button id="load-contacts">Load contacts</button>
+        <button id="load-groups">Load groups</button>
+      </div>
+      <div class="field-row">
+        <label for="contact-list">Contacts</label>
+        <select id="contact-list"><option value="">Load contacts first</option></select>
+      </div>
+      <div class="field-row">
+        <label for="recipient">Recipient number or account ID</label>
+        <input id="recipient" type="text" autocomplete="off" maxlength="128" placeholder="+1234567890">
+      </div>
+      <div class="field-row">
+        <label for="group-list">Or send to group</label>
+        <select id="group-list"><option value="">No group selected</option></select>
+      </div>
+    </section>
+
+    <section class="card messages-card">
+      <div class="messages-head">
+        <h2>Messages</h2>
+        <span class="muted">Received messages are held in memory only.</span>
+      </div>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <label for="message">New text message</label>
+      <textarea id="message" rows="3" maxlength="4000" placeholder="Write a message"></textarea>
+      <div class="actions send-row">
+        <span id="message-status" class="muted"></span>
+        <button id="send" class="primary">Send</button>
+      </div>
+    </section>
+
+    <p id="error" class="error" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

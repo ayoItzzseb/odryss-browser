@@ -101,7 +101,7 @@ error.
 | --- | --- | --- |
 | `-DODRYSS_ENABLE_SANDBOX=ON/OFF` | ON | Sandbox-enabled bootstrap build (recommended; OFF is not supported by fetch/build scripts) |
 | `-DODRYSS_BUILD_TESTS=ON/OFF` | ON | Build `odryss_tests` |
-| `-DODRYSS_VERSION=x` | 0.9.12 | Embedded version string |
+| `-DODRYSS_VERSION=x` | 0.9.13 | Embedded version string |
 
 ## CI notes
 

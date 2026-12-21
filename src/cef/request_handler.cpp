@@ -6,6 +6,7 @@
 #include "app/app_context.h"
 #include "cef/client_handler.h"
 #include "cef/main_window.h"
+#include "cef/telegram_policy.h"
 #include "privacy/privacy_engine.h"
 #include "tabs/tab_manager.h"
 #include "util/json.h"
@@ -51,14 +52,24 @@ bool OdryssRequestHandler::OnBeforeBrowse(CefRefPtr<CefBrowser> browser,
                                           CefRefPtr<CefRequest> request,
                                           bool user_gesture, bool is_redirect) {
   // Keep the message router in sync before delegating.
-  owner_->router()->OnBeforeBrowse(browser, frame);
+  if (owner_->router()) owner_->router()->OnBeforeBrowse(browser, frame);
+  if (owner_->role() == ClientHandler::Role::kTelegram && frame->IsMain()) {
+    const std::string url = request->GetURL().ToString();
+    const auto action = DecideTelegramNavigation(url, user_gesture, is_redirect);
+    if (action == TelegramNavigationAction::kOpenExternalTab) {
+      if (owner_->owner_window())
+        owner_->owner_window()->OpenPopupAsTab(url, false);
+      return true;
+    }
+    if (action == TelegramNavigationAction::kBlock) return true;
+  }
   return false;  // Allow navigation.
 }
 
 void OdryssRequestHandler::OnRenderProcessTerminated(
     CefRefPtr<CefBrowser> browser, TerminationStatus status, int error_code,
     const CefString& error_string) {
-  owner_->router()->OnRenderProcessTerminated(browser);
+  if (owner_->router()) owner_->router()->OnRenderProcessTerminated(browser);
   ODRLOG_WARN("renderer terminated (status=%d)", static_cast<int>(status));
   // Crash the tab gracefully: reload the error page only for main frames.
   if (owner_->role() == ClientHandler::Role::kContent && owner_->tab_id() > 0) {

@@ -35,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing or new version tag to build (for example v0.9.12)
+        description: Existing or new version tag to build (for example v0.9.13)
         required: true
         type: string
       source_ref:

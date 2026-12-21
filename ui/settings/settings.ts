@@ -20,6 +20,9 @@ namespace SettingsPage {
     ["s-adblock", "privacy.adblock_enabled"],
     ["s-history", "privacy.history_enabled"],
     ["s-retention", "privacy.history_retention_days"],
+    ["s-telegram-notifications", "apps.telegram.notifications"],
+    ["s-telegram-camera", "apps.telegram.camera"],
+    ["s-telegram-microphone", "apps.telegram.microphone"],
     ["s-engine", "search.default_engine"],
     ["s-suggest", "search.suggestions"],
     ["s-askwhere", "downloads.ask_where"],
@@ -207,6 +210,8 @@ namespace SettingsPage {
     }
     const dlDir = document.getElementById("s-dldir") as HTMLInputElement;
     dlDir.value = all["downloads.directory"] || "";
+    const signalCli = document.getElementById("s-signal-cli") as HTMLInputElement;
+    signalCli.value = all["apps.signal.executable"] || "";
     void renderAllowlist();
   }
 
@@ -221,6 +226,11 @@ namespace SettingsPage {
     dlDir.addEventListener("change", () => {
       void odr().request("settings.set",
           { key: "downloads.directory", value: dlDir.value.trim() });
+    });
+    const signalCli = document.getElementById("s-signal-cli") as HTMLInputElement;
+    signalCli.addEventListener("change", () => {
+      void odr().request("settings.set",
+          { key: "apps.signal.executable", value: signalCli.value.trim() });
     });
     document.getElementById("b-cleardata")!.addEventListener("click", async () => {
       const result = await odr().request<string>("privacy.clearData",

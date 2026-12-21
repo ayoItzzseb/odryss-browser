@@ -6,7 +6,9 @@
 
 #include "include/cef_app.h"
 #include "include/cef_task.h"
+#include "app/app_context.h"
 #include "cef/main_window.h"
+#include "platform/paths.h"
 #include "util/cef_task_util.h"
 #include "util/log.h"
 
@@ -95,6 +97,22 @@ CefRefPtr<CefRequestContext> WindowManager::PrivateRequestContext() {
   CefRequestContextSettings settings;
   CefString(&settings.cache_path) = "";  // No disk cache: fully in-memory.
   return CefRequestContext::CreateContext(settings, nullptr);
+}
+
+CefRefPtr<CefRequestContext> WindowManager::TelegramRequestContext() {
+  if (telegram_context_) return telegram_context_;
+  if (!AppContext::TryInstance()) return nullptr;
+  const std::string cache_dir =
+      PathJoin(AppContext::instance().profile_dir(), "apps/telegram");
+  if (!CreateDirRecursive(cache_dir)) {
+    ODRLOG_ERROR("telegram: isolated cache directory unavailable");
+    return nullptr;
+  }
+  CefRequestContextSettings settings;
+  CefString(&settings.cache_path) = cache_dir;
+  settings.persist_session_cookies = true;
+  telegram_context_ = CefRequestContext::CreateContext(settings, nullptr);
+  return telegram_context_;
 }
 
 bool WindowManager::Empty() const { return windows_.empty(); }

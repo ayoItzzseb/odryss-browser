@@ -24,6 +24,7 @@ class PrivacyEngine;
 class ExtensionManager;
 class WindowManager;
 class HttpServer;
+class SignalService;
 namespace update {
 class UpdateService;
 }  // namespace update
@@ -74,6 +75,7 @@ class AppContext {
   ExtensionManager* extensions() { return extensions_.get(); }
   update::UpdateService* updates() { return updates_.get(); }
   WindowManager* windows() { return window_manager_.get(); }
+  SignalService* signal() { return signal_.get(); }
 
   BridgeEvents& events() { return events_; }
   StartupTimings& timings() { return timings_; }
@@ -132,6 +134,7 @@ class AppContext {
   std::unique_ptr<ExtensionManager> extensions_;
   std::unique_ptr<update::UpdateService> updates_;
   std::unique_ptr<WindowManager> window_manager_;
+  std::unique_ptr<SignalService> signal_;
   std::unique_ptr<HttpServer> http_server_;
   BridgeEvents events_;
   StartupTimings timings_;

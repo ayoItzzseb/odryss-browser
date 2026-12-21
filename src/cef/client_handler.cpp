@@ -9,6 +9,7 @@
 #include "bridge/bridge_router.h"
 #include "cef/favicon_download_client.h"
 #include "cef/main_window.h"
+#include "cef/telegram_policy.h"
 #include "cef/window_manager.h"
 #include "downloads/download_manager.h"
 #include "history/history_service.h"
@@ -17,6 +18,7 @@
 #include "platform/clipboard.h"
 #include "platform/paths.h"
 #include "privacy/permissions_service.h"
+#include "settings/settings_service.h"
 #include "storage/database.h"
 #include "tabs/tab_manager.h"
 #include "util/json.h"
@@ -71,13 +73,14 @@ ClientHandler::ClientHandler(Role role, MainWindow* owner_window,
       tab_id_(tab_id),
       window_slot_(window_slot) {
   request_handler_ = CefRefPtr<OdryssRequestHandler>(new OdryssRequestHandler(this));
-
-  CefMessageRouterConfig config;
-  config.js_query_function = "odryssQuery";
-  config.js_cancel_function = "odryssQueryCancel";
-  router_ = CefMessageRouterBrowserSide::Create(config);
-  bridge_handler_ = new BridgeHandler(this);
-  router_->AddHandler(bridge_handler_, false);
+  if (role_ != Role::kTelegram) {
+    CefMessageRouterConfig config;
+    config.js_query_function = "odryssQuery";
+    config.js_cancel_function = "odryssQueryCancel";
+    router_ = CefMessageRouterBrowserSide::Create(config);
+    bridge_handler_ = new BridgeHandler(this);
+    router_->AddHandler(bridge_handler_, false);
+  }
 
   std::lock_guard<std::mutex> lock(live_mutex_);
   LiveHandlers().push_back(this);
@@ -94,7 +97,7 @@ ClientHandler::~ClientHandler() {
       }
     }
   }
-  router_->RemoveHandler(bridge_handler_);
+  if (router_) router_->RemoveHandler(bridge_handler_);
   delete bridge_handler_;
 }
 
@@ -114,8 +117,8 @@ bool ClientHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                              CefRefPtr<CefFrame> frame,
                                              CefProcessId target_process,
                                              CefRefPtr<CefProcessMessage> message) {
-  return router_->OnProcessMessageReceived(browser, frame, target_process,
-                                           message);
+  return router_ && router_->OnProcessMessageReceived(
+                         browser, frame, target_process, message);
 }
 
 // ----- CefLifeSpanHandler -----
@@ -134,7 +137,7 @@ bool ClientHandler::DoClose(CefRefPtr<CefBrowser> browser) {
 }
 
 void ClientHandler::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
-  router_->OnBeforeClose(browser);
+  if (router_) router_->OnBeforeClose(browser);
   if (role_ == Role::kContent && owner_window_) {
     owner_window_->tabs()->OnTabBrowserClosed(tab_id_);
   }
@@ -153,6 +156,18 @@ bool ClientHandler::OnBeforePopup(CefRefPtr<CefBrowser> browser,
                                   CefRefPtr<CefDictionaryValue>& extra_info,
                                   bool* no_javascript_access) {
   std::string url = target_url.ToString();
+  if (role_ == Role::kTelegram) {
+    // Never let a popup inherit the Telegram-only request context.
+    if (user_gesture && owner_window_) {
+      if (IsTelegramServiceUrl(url)) {
+        if (browser && browser->GetMainFrame())
+          browser->GetMainFrame()->LoadURL(url);
+      } else if (IsExternalWebUrl(url)) {
+        owner_window_->OpenPopupAsTab(url, false);
+      }
+    }
+    return true;
+  }
   // No popups without a user gesture (pop-up controls, spec 4.K).
   if (!user_gesture) {
     ODRLOG_INFO("popup blocked (no user gesture)");
@@ -526,6 +541,29 @@ bool ClientHandler::OnRequestMediaAccessPermission(
     CefRefPtr<CefMediaAccessCallback> callback) {
   auto ctx = AppContext::TryInstance();
   if (!ctx) return false;
+  if (role_ == Role::kTelegram) {
+    const std::string origin = requesting_origin.ToString();
+    const bool trusted = IsTelegramServiceUrl(origin);
+    const uint32_t media_mask = CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE |
+                                CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE;
+    const bool other = (requested_permissions & ~media_mask) != 0;
+    const bool camera =
+        (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_VIDEO_CAPTURE) != 0;
+    const bool microphone =
+        (requested_permissions & CEF_MEDIA_PERMISSION_DEVICE_AUDIO_CAPTURE) != 0;
+    SettingsService* settings = ctx->settings();
+    const bool camera_allowed = settings && settings->GetBool(
+        SettingsService::kTelegramCamera, false);
+    const bool microphone_allowed = settings && settings->GetBool(
+        SettingsService::kTelegramMicrophone, false);
+    if (!trusted || other || (camera && !camera_allowed) ||
+        (microphone && !microphone_allowed)) {
+      callback->Cancel();
+    } else {
+      callback->Continue(requested_permissions);
+    }
+    return true;
+  }
   PermissionsService* perms = ctx->permissions();
   std::string origin = requesting_origin.ToString();
   PermissionValue stored = perms->Get(origin, PermissionsService::kCamera);
@@ -576,6 +614,14 @@ bool ClientHandler::OnShowPermissionPrompt(
     CefRefPtr<CefPermissionPromptCallback> callback) {
   auto ctx = AppContext::TryInstance();
   if (!ctx) return false;
+  if (role_ == Role::kTelegram) {
+    const bool allowed = IsTelegramServiceUrl(requesting_origin.ToString()) &&
+        ctx->settings() && ctx->settings()->GetBool(
+            SettingsService::kTelegramNotifications, false);
+    callback->Continue(allowed ? CEF_PERMISSION_RESULT_ACCEPT
+                               : CEF_PERMISSION_RESULT_DENY);
+    return true;
+  }
   PermissionsService* perms = ctx->permissions();
   std::string origin = requesting_origin.ToString();
   PermissionValue stored = perms->Get(origin, PermissionsService::kNotifications);
@@ -645,7 +691,10 @@ bool ClientHandler::OnBeforeDownload(
     CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> download_item,
     const CefString& suggested_name,
     CefRefPtr<CefBeforeDownloadCallback> callback) {
-  if (AppContext::TryInstance()) {
+  if (role_ == Role::kTelegram) {
+    // Keep Telegram transfers out of the global download database and events.
+    callback->Continue(suggested_name, true);
+  } else if (AppContext::TryInstance()) {
     AppContext::instance().downloads()->OnBeforeDownload(download_item,
                                                          suggested_name,
                                                          callback);
@@ -659,7 +708,12 @@ bool ClientHandler::OnBeforeDownload(
 void ClientHandler::OnDownloadUpdated(
     CefRefPtr<CefBrowser> browser, CefRefPtr<CefDownloadItem> download_item,
     CefRefPtr<CefDownloadItemCallback> callback) {
-  if (AppContext::TryInstance()) {
+  if (role_ == Role::kTelegram) {
+    if (download_item && download_item->IsComplete() &&
+        AppContext::TryInstance()) {
+      AppContext::instance().events().Notify("telegram.downloadComplete", "{}");
+    }
+  } else if (AppContext::TryInstance()) {
     AppContext::instance().downloads()->OnDownloadUpdated(download_item,
                                                           callback);
   }

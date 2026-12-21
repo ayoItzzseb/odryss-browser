@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.12-ff8738?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.13-ff8738?style=flat-square">
   <img alt="Engine" src="https://img.shields.io/badge/engine-CEF%20158-4a9eff?style=flat-square">
   <img alt="Language" src="https://img.shields.io/badge/C%2B%2B-17-00599c?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-2ea043?style=flat-square">
@@ -154,7 +154,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
 | [docs/BUILD.md](docs/BUILD.md) | Full build instructions and troubleshooting |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, process model, window/UI layer, bridge |
 | [docs/SECURITY.md](docs/SECURITY.md) | Sandbox, security boundaries, privacy design |
-| [docs/MESSAGING_INTEGRATION.md](docs/MESSAGING_INTEGRATION.md) | Signal and Telegram integration options, architecture, starter code and test gates |
+| [docs/MESSAGING_INTEGRATION.md](docs/MESSAGING_INTEGRATION.md) | Telegram and Signal setup, capabilities, security boundaries and test gates |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | Extension support: what works, what does not |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Benchmark procedure and measured results |
 | [docs/AUTO_UPDATER.md](docs/AUTO_UPDATER.md) · [docs/UPDATE_SECURITY.md](docs/UPDATE_SECURITY.md) | Update system, signed manifests (Ed25519), offline test harness, threat model |
@@ -165,11 +165,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
 
 ## Status
 
-Version **0.9.12** is a documentation and release-preparation update. It does
-not ship a Signal or Telegram client. The browser launches and renders sites with Chromium 158,
-handles multiple tabs, finds text in pages, remembers per-site zoom, persists
-data, blocks ads/trackers, survives crashes without losing the session, and
-installs its own Ed25519-signed updates. Known gaps are tracked in
+Version **0.9.13** adds Telegram Web in a side panel and a text-focused Signal
+page that uses a separately installed `signal-cli` companion process. Telegram
+uses an isolated persistent browser context; Signal links by QR code and
+supports direct and group text messaging. The browser also renders sites with
+Chromium 158, handles multiple tabs, finds text in pages, remembers per-site
+zoom, persists data, blocks ads/trackers, survives crashes without losing the
+session, and installs its own Ed25519-signed updates. Known gaps are tracked in
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md) rather than hidden — extension
 support is a subset of Chromium's, and Linux is maintained but less exercised
 than Windows.

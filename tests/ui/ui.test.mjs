@@ -100,6 +100,7 @@ test("bookmarks: text-only rendering, clickable rows, safe open, valid export", 
   w.Blob = class { constructor(parts) { blobText = parts.join(""); } };
   w.URL.createObjectURL = () => "blob:mock";
   w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {};
   const root = d.getElementById("tree");
   assertNoInjection(w, root);
   const rows = [...root.querySelectorAll(".list-row")];
@@ -243,6 +244,14 @@ test("chrome: main menu opens in the native overlay, picks run actions, Esc/togg
   await new Promise((r) => setTimeout(r, 10));
   assert.ok(calls.some((c) => c.method === "tabs.create" && c.params.url === "odrss://settings"));
   assert.ok(calls.some((c) => c.method === "chrome.hideMenu"));
+  // Signal is an internal page, not an external app launcher.
+  btn.click();
+  const reopened = calls.filter((c) => c.method === "chrome.showMenu").at(-1);
+  const signal = reopened.params.items.find((i) => i.label === "Signal (unofficial)");
+  assert.ok(signal, "Signal command missing from menu");
+  listeners.forEach((fn) => fn("menu.pick", { id: signal.id }));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(calls.some((c) => c.method === "tabs.create" && c.params.url === "odrss://signal"));
   // Toggle: second click while open closes it; Escape closes too.
   calls.length = 0;
   btn.click(); btn.click();
@@ -256,6 +265,48 @@ test("chrome: main menu opens in the native overlay, picks run actions, Esc/togg
   calls.length = 0;
   listeners.forEach((fn) => fn("menu.pick", { id: "evil" }));
   assert.equal(calls.filter((c) => c.method === "tabs.create").length, 0);
+});
+
+test("Signal: incoming content is text, pairing stays in memory, and only text RPCs are wired", async () => {
+  let qrText = "";
+  const intervalCallbacks = [];
+  const { w, d, calls } = await loadPage("signal", "signal.js", {
+    "signal.status": { available: true, running: true },
+    "signal.takeMessages": [{ sender: EVIL, text: EVIL2, timestamp: 0, hasAttachments: true }],
+    "signal.call": ({ method }) => method === "startLink"
+      ? { deviceLinkUri: "sgnl://linkdevice?uuid=opaque-secret" }
+      : {},
+  }, {
+    setInterval: (fn) => { intervalCallbacks.push(fn); return 1; },
+    QRCode: { toCanvas(_canvas, text, _options, done) { qrText = text; done(null); } },
+  });
+
+  assert.ok(calls.some((c) => c.method === "signal.status"));
+  assert.equal(d.getElementById("service-status").textContent, "Signal service running");
+  assert.equal(intervalCallbacks.length, 1);
+  intervalCallbacks[0]();
+  await new Promise((r) => setTimeout(r, 10));
+  const messages = d.getElementById("messages");
+  assert.equal(messages.querySelector(".message-meta").textContent, EVIL);
+  assert.equal(messages.querySelector("p").textContent, EVIL2);
+  assert.equal(messages.querySelectorAll("small").length, 1);
+  assertNoInjection(w, messages);
+
+  d.getElementById("start-link").click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(qrText, "sgnl://linkdevice?uuid=opaque-secret");
+  assert.equal(d.getElementById("pairing").hidden, false);
+  assert.ok(!d.body.textContent.includes("opaque-secret"), "pairing URI leaked into visible text");
+  assert.ok(!d.querySelector("input")?.value.includes("opaque-secret"));
+  assert.ok(calls.some((c) => c.method === "signal.call" && c.params.method === "startLink"));
+
+  w.HTMLCanvasElement.prototype.getContext = () => ({ clearRect() {} });
+  d.getElementById("finish-link").click();
+  await new Promise((r) => setTimeout(r, 10));
+  const finish = calls.find((c) => c.method === "signal.call" && c.params.method === "finishLink");
+  assert.equal(finish.params.deviceLinkUri, "sgnl://linkdevice?uuid=opaque-secret");
+  assert.ok(!read("signal/signal.ts").includes("innerHTML"), "Signal page must not parse server text as HTML");
+  w.close();
 });
 
 test("suggest overlay: renderMenu paints rows as text and reports picks by id", async () => {

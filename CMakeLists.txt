@@ -25,7 +25,7 @@ project(odryss LANGUAGES C CXX)
 # variable is honored for every target created in this scope.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-set(ODRYSS_VERSION "0.9.12" CACHE STRING "ODRYSS application version")
+set(ODRYSS_VERSION "0.9.13" CACHE STRING "ODRYSS application version")
 option(ODRYSS_ENABLE_SANDBOX "Link the CEF sandbox on Windows (strongly recommended)" ON)
 option(ODRYSS_BUILD_TESTS "Build unit tests" ON)
 
@@ -62,12 +62,15 @@ set(ODRYSS_CORE_SRCS
   src/cef/client_handler.cpp
   src/cef/favicon_download_client.cpp
   src/cef/request_handler.cpp
+  src/cef/telegram_policy.cpp
   src/cef/odr_scheme.cpp
   src/cef/main_window.cpp
   src/cef/window_manager.cpp
   src/downloads/download_manager.cpp
   src/extensions/extension_manager.cpp
   src/history/history_service.cpp
+  src/messaging/signal_rpc_process.cpp
+  src/messaging/signal_service.cpp
   src/bookmarks/bookmark_service.cpp
   src/navigation/search_engines.cpp
   src/navigation/url_utils.cpp
@@ -125,12 +128,14 @@ endif()
 set(ODRYSS_TEST_ONLY_SRCS
   src/bookmarks/bookmark_service.cpp
   src/history/history_service.cpp
+  src/cef/telegram_policy.cpp
   src/navigation/search_engines.cpp
   src/navigation/url_utils.cpp
   src/navigation/zoom_utils.cpp
   src/privacy/filter_rules.cpp
   src/privacy/privacy_engine.cpp
   src/privacy/permissions_service.cpp
+  src/messaging/signal_rpc_process.cpp
   src/settings/settings_service.cpp
   src/storage/database.cpp
   src/update/release_selector.cpp
@@ -248,6 +253,8 @@ if(ODRYSS_BUILD_TESTS)
     tests/unit/test_main.cpp
     tests/unit/test_json.cpp
     tests/unit/test_url_utils.cpp
+    tests/unit/test_telegram_policy.cpp
+    tests/unit/test_signal_rpc_process.cpp
     tests/unit/test_search_engines.cpp
     tests/unit/test_filter_rules.cpp
     tests/unit/test_bookmarks.cpp
@@ -263,6 +270,8 @@ if(ODRYSS_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite
   )
   target_link_libraries(odryss_tests PRIVATE odryss_sqlite odryss_crypto)
+  find_package(Threads REQUIRED)
+  target_link_libraries(odryss_tests PRIVATE Threads::Threads)
   target_sources(odryss_tests PRIVATE ${ODRYSS_TEST_ONLY_SRCS})
   add_test(NAME odryss_unit COMMAND odryss_tests)
 endif()

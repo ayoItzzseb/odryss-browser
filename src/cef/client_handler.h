@@ -38,7 +38,7 @@ class ClientHandler : public CefClient,
                       public CefFindHandler,
                       public CefAudioHandler {
  public:
-  enum class Role { kChromeUI = 0, kContent = 1 };
+  enum class Role { kChromeUI = 0, kContent = 1, kTelegram = 2 };
 
   ClientHandler(Role role, MainWindow* owner_window, int64_t tab_id,
                 int64_t window_slot);

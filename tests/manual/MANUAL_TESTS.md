@@ -82,7 +82,28 @@ failures.
 - [ ] Second launch immediately after first works (no profile lock issues)
 - [ ] Task manager shows no lingering odryss.exe after exit
 
-## 11. Security spot checks
+## 11. Telegram and Signal integrations
+- [ ] Telegram menu command opens the side panel; hide/show and resize preserve
+      the active tab and do not create ordinary history entries
+- [ ] Sign in to Telegram, restart ODRYSS, and confirm the separate Telegram
+      context retains the session without sharing ordinary browser cookies
+- [ ] Confirm the Telegram panel is unavailable in private windows
+- [ ] Test Telegram internal navigation, external links, redirects, popups,
+      notification requests, camera/microphone requests, and display capture
+- [ ] Test a Telegram download and confirm the one-off Save As prompt appears
+- [ ] Install the supported `signal-cli` version separately and configure its
+      executable path in Settings; confirm missing-path errors are readable
+- [ ] Link a test Signal account by scanning the locally rendered QR from the
+      primary device; refresh accounts, contacts, and groups
+- [ ] Send and receive direct and group text messages; confirm malicious-looking
+      message text renders literally and attachment notices do not download data
+- [ ] Stop ODRYSS while Signal is running; confirm the child process exits and
+      the linked device remains available after restarting
+- [ ] On POSIX, confirm the Signal data directory is mode 0700; inspect logs and
+      history for pairing URIs, message bodies, or account credentials
+- [ ] Repeat supported messaging checks on Windows and Linux before release
+
+## 12. Security spot checks
 - [ ] Remote page cannot call window.odryss.request (bridge rejects
       non-internal frames) — check cef log for the rejection line
 - [ ] Certificate error page appears for a bad-cert site and cannot be

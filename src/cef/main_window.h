@@ -54,6 +54,9 @@ class MainWindow : public CefWindowDelegate {
   void BookmarkCurrentPage();
   void OpenSettingsPage(const std::string& section);
   void OpenPopupAsTab(const std::string& url, bool background);
+  /// Shows or hides the isolated Telegram side panel. Private windows reject it.
+  bool SetTelegramPanelVisible(bool visible);
+  bool telegram_panel_visible() const { return telegram_panel_visible_; }
   void ToggleMaximize();
   void MinimizeWindow();
   void CloseWindow();
@@ -125,6 +128,7 @@ class MainWindow : public CefWindowDelegate {
   class ChromePanelDelegate;
   class TabViewDelegate;
   class SuggestViewDelegate;
+  class TelegramViewDelegate;
 
   CefRefPtr<CefBrowserView> FindViewForTab(int64_t tab_id);
   void ActivateTabView(CefRefPtr<CefBrowserView> view);
@@ -135,13 +139,17 @@ class MainWindow : public CefWindowDelegate {
   void ForgetTabView(int64_t tab_id);
   /// Periodic layout safety net (strip height assertion).
   void LayoutKeeperTick();
+  void EnsureTelegramView();
 
   int64_t slot_;
   bool is_private_;
   CefRefPtr<CefWindow> window_;
   CefRefPtr<CefBoxLayout> layout_;
+  CefRefPtr<CefPanel> content_panel_;
+  CefRefPtr<CefBoxLayout> content_layout_;
   CefRefPtr<CefBrowserView> chrome_view_;
   CefRefPtr<CefBrowserView> active_tab_view_;
+  CefRefPtr<CefBrowserView> telegram_view_;
   CefRefPtr<CefBrowserView> suggest_view_;
   CefRefPtr<CefOverlayController> suggest_controller_;
   bool suggest_visible_ = false;
@@ -151,6 +159,7 @@ class MainWindow : public CefWindowDelegate {
   TabManager tab_manager_;
   std::map<int64_t, CefRefPtr<CefBrowserView>> tab_views_;
   bool window_created_ = false;
+  bool telegram_panel_visible_ = false;
   bool close_started_ = false;
   int chrome_height_ = kChromeHeight;
   bool find_bar_open_ = false;

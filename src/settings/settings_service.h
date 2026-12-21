@@ -39,6 +39,10 @@ class SettingsService {
       "privacy.block_third_party_cookies";
   static constexpr const char* kHistoryEnabled = "privacy.history_enabled";
   static constexpr const char* kHistoryRetentionDays = "privacy.history_retention_days";
+  static constexpr const char* kTelegramNotifications = "apps.telegram.notifications";
+  static constexpr const char* kTelegramCamera = "apps.telegram.camera";
+  static constexpr const char* kTelegramMicrophone = "apps.telegram.microphone";
+  static constexpr const char* kSignalCliPath = "apps.signal.executable";
 
   static constexpr const char* kDefaultSearch = "search.default_engine";
   static constexpr const char* kSearchSuggestions = "search.suggestions";

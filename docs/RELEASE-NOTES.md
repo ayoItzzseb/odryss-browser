@@ -1,5 +1,27 @@
 # ODRYSS release notes
 
+## v0.9.13 — Telegram and Signal messaging
+
+### Telegram
+
+* Added Telegram Web in a browser side panel backed by a dedicated persistent
+  CEF request context. The panel has no access to the ODRYSS browser bridge.
+* Restricted navigation to approved HTTPS Telegram service hosts. User-initiated
+  external links open in ordinary tabs; external redirects are blocked.
+* Added a Settings control and menu toggle, default-deny handling for
+  notifications, camera and microphone, and one-off Save As handling for
+  downloads.
+
+### Signal
+
+* Added an internal Signal page with QR-based companion-device linking, account,
+  contact and group selection, text sending, and in-memory incoming text display.
+* The browser starts the separately installed, unofficial `signal-cli` through
+  local JSON-RPC over standard input/output. ODRYSS does not launch Signal
+  Desktop or expose a local HTTP listener for this integration.
+* This implementation handles text messages only. Calls, attachment transfer,
+  reactions, edits/deletes and disappearing-message controls are not included.
+
 ## v0.9.12 — integration guidance and release documentation
 
 * Added a repository-specific comparison and implementation plan for possible

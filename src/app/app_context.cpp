@@ -9,6 +9,7 @@
 #include "downloads/download_manager.h"
 #include "extensions/extension_manager.h"
 #include "history/history_service.h"
+#include "messaging/signal_service.h"
 #include "navigation/url_utils.h"
 #include "platform/paths.h"
 #include "privacy/permissions_service.h"
@@ -84,6 +85,8 @@ bool AppContext::Create() {
   ctx->updates_ = std::make_unique<update::UpdateService>(ctx->settings_.get(),
                                                           &ctx->events_);
   ctx->window_manager_ = std::make_unique<WindowManager>();
+  ctx->signal_ = std::make_unique<SignalService>(ctx->settings_.get(),
+                                                  GetProfileDir());
 
   // Embedded UI server (the Chrome bootstrap does not render custom-scheme
   // responses as HTML, so internal pages live on http://127.0.0.1:<port>).
@@ -103,6 +106,7 @@ void AppContext::Destroy() {
   // The update service is stopped before settings (its worker thread reads
   // settings) and before the window manager (it may notify the UI).
   instance_->window_manager_.reset();
+  instance_->signal_.reset();
   instance_->updates_.reset();
   instance_->extensions_.reset();
   instance_->privacy_.reset();

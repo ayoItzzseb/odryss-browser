@@ -13,6 +13,7 @@
     "ui/suggest/suggest.ts",
     "ui/start/start.ts",
     "ui/settings/settings.ts",
+    "ui/signal/signal.ts",
     "ui/history/history.ts",
     "ui/bookmarks/bookmarks.ts",
     "ui/downloads/downloads.ts",

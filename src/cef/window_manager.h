@@ -41,6 +41,8 @@ class WindowManager {
 
   /// Creates the incognito request context (no cache, no persistence).
   CefRefPtr<CefRequestContext> PrivateRequestContext();
+  /// Isolated persistent context used only by the Telegram embedded panel.
+  CefRefPtr<CefRequestContext> TelegramRequestContext();
 
   /// True when no windows remain (quit path).
   bool Empty() const;
@@ -48,6 +50,7 @@ class WindowManager {
  private:
   std::vector<CefRefPtr<MainWindow>> windows_;
   CefRefPtr<CefRequestContext> private_context_;
+  CefRefPtr<CefRequestContext> telegram_context_;
   int64_t next_slot_ = 1;
 };
 

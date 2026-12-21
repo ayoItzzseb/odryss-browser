@@ -1,6 +1,7 @@
 // ODRYSS - Bridge API implementation. See bridge_api.h for the contract.
 #include "bridge/bridge_api.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <ctime>
@@ -12,6 +13,7 @@
 #include "downloads/download_manager.h"
 #include "extensions/extension_manager.h"
 #include "history/history_service.h"
+#include "messaging/signal_service.h"
 #include "include/cef_cookie.h"
 #include "include/cef_urlrequest.h"
 #include "include/cef_version.h"
@@ -26,6 +28,7 @@
 #include "settings/settings_service.h"
 #include "update/update_service.h"
 #include "util/json.h"
+#include "util/cef_task_util.h"
 #include "util/log.h"
 
 namespace odr {
@@ -143,6 +146,20 @@ bool IsTabUrlAllowed(const std::string& raw) {
   return u == "chrome://gpu" || u == "chrome://gpu/";
 }
 
+bool IsSignalToken(const std::string& value, std::size_t limit,
+                   bool allow_base64) {
+  if (value.empty() || value.size() > limit) return false;
+  for (unsigned char c : value) {
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '_' ||
+        (allow_base64 && (c == '/' || c == '=' || c == '.'))) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 void BridgeApi::Dispatch(ClientHandler::Role role, MainWindow* source_window,
@@ -188,6 +205,105 @@ void BridgeApi::Dispatch(ClientHandler::Role role, MainWindow* source_window,
     bool priv = params->Get("private")->AsBool(false);
     wm->CreateMainWindow(ctx.InternalPageUrl("start"), priv, false);
     reply(true, "{}");
+    return;
+  }
+  if (method == "telegram.toggle" && win) {
+    const bool visible = !win->telegram_panel_visible();
+    if (!win->SetTelegramPanelVisible(visible)) {
+      reply(false, Err("Telegram panel is unavailable in private windows"));
+      return;
+    }
+    reply(true, std::string("{\"visible\":") +
+                    (visible ? "true}" : "false}"));
+    return;
+  }
+
+  // ---------------- Signal (internal ODRYSS page only) ----------------
+  if (method == "signal.status") {
+    auto status = json::Value::Object();
+    status->Set("available", json::MakeBool(ctx.signal()->available()));
+    status->Set("running", json::MakeBool(ctx.signal()->running()));
+    reply(true, status->Serialize());
+    return;
+  }
+  if (method == "signal.start") {
+    if (!ctx.signal()->Start()) {
+      reply(false, Err("signal-cli is not available or could not be started"));
+      return;
+    }
+    reply(true, "{\"running\":true}");
+    return;
+  }
+  if (method == "signal.stop") {
+    ctx.signal()->Stop();
+    reply(true, "{}");
+    return;
+  }
+  if (method == "signal.takeMessages") {
+    const int64_t limit = std::clamp<int64_t>(
+        params->Get("limit")->AsInt(100), 1, 100);
+    reply(true, ctx.signal()->TakeMessages(static_cast<std::size_t>(limit))
+                    ->Serialize());
+    return;
+  }
+  if (method == "signal.call") {
+    const std::string rpc_method = params->Get("method")->AsString("");
+    auto rpc_params = json::Value::Object();
+    const std::string account = params->Get("account")->AsString("");
+    if (!account.empty() && !IsSignalToken(account, 128, false)) {
+      reply(false, Err("invalid Signal account identifier"));
+      return;
+    }
+    if (rpc_method == "listAccounts" || rpc_method == "startLink") {
+      // These methods intentionally receive no caller-controlled fields.
+    } else if (rpc_method == "finishLink") {
+      const std::string uri = params->Get("deviceLinkUri")->AsString("");
+      if (uri.size() < 16 || uri.size() > 8192 ||
+          uri.rfind("sgnl://linkdevice?", 0) != 0) {
+        reply(false, Err("invalid Signal pairing URI"));
+        return;
+      }
+      rpc_params->Set("deviceLinkUri", json::MakeString(uri));
+      rpc_params->Set("deviceName", json::MakeString("ODRYSS"));
+    } else if (rpc_method == "listContacts" || rpc_method == "listGroups") {
+      if (!account.empty()) rpc_params->Set("account", json::MakeString(account));
+    } else if (rpc_method == "send") {
+      const std::string text = params->Get("message")->AsString("");
+      const std::string group_id = params->Get("groupId")->AsString("");
+      const std::string recipient = params->Get("recipient")->AsString("");
+      if (text.empty() || text.size() > 4000) {
+        reply(false, Err("message must contain 1 to 4000 characters"));
+        return;
+      }
+      if (!group_id.empty()) {
+        if (!IsSignalToken(group_id, 1024, true)) {
+          reply(false, Err("invalid Signal group identifier"));
+          return;
+        }
+        rpc_params->Set("groupId", json::MakeString(group_id));
+      } else {
+        if (!IsSignalToken(recipient, 128, false)) {
+          reply(false, Err("invalid Signal recipient"));
+          return;
+        }
+        auto recipients = json::Value::Array();
+        recipients->Push(json::MakeString(recipient));
+        rpc_params->Set("recipient", recipients);
+      }
+      rpc_params->Set("message", json::MakeString(text));
+      if (!account.empty()) rpc_params->Set("account", json::MakeString(account));
+    } else {
+      reply(false, Err("unsupported Signal command"));
+      return;
+    }
+    const bool sent = ctx.signal()->Request(
+        rpc_method, rpc_params,
+        [reply](bool ok, const std::string& response) mutable {
+          PostToUIThread([reply, ok, response]() mutable {
+            reply(ok, response);
+          });
+        });
+    if (!sent) reply(false, Err("Signal service is not running"));
     return;
   }
 

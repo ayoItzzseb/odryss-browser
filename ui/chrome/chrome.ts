@@ -362,6 +362,8 @@ namespace ChromeUI {
       { label: "History", accel: "Ctrl+H", action: () => odr().request("tabs.create", { url: "odrss://history" }) },
       { label: "Bookmarks", action: () => odr().request("tabs.create", { url: "odrss://bookmarks" }) },
       { label: "Downloads", accel: "Ctrl+J", action: () => odr().request("tabs.create", { url: "odrss://downloads" }) },
+      { label: "Telegram side panel", action: () => odr().request("telegram.toggle") },
+      { label: "Signal (unofficial)", action: () => odr().request("tabs.create", { url: "odrss://signal" }) },
       { label: "Extensions", action: () => odr().request("tabs.create", { url: "odrss://extensions" }) },
       { label: "Check for updates\u2026", action: () => {
           odr().request("updater.checkNow").catch(() => { /* noop */ });

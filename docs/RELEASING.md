@@ -115,7 +115,7 @@ the same code as a final version (e.g. `v1.1.0`).
 
 - [ ] version bumped in `CMakeLists.txt`, `resources/win/odryss.rc` and
       `docs/RELEASE-NOTES.md`
-- [ ] `odryss_tests.exe` passes (67/67)
+- [ ] `odryss_tests.exe` passes (72/72 for v0.9.13)
 - [ ] optionally: `scripts\test-updater.ps1` and `scripts\test-crash.ps1` pass
 - [ ] `ODRYSS_SIGNING_KEY` secret matches the pinned key in `update_key.cpp`
 - [ ] tag pushed → draft has all four assets incl. `update-manifest.json.sig`
