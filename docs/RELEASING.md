@@ -77,16 +77,23 @@ workflow. Pushing an ordinary commit (no tag) never creates a release.
 
 ### 3. Review and publish the draft
 
-The workflow now builds ODRYSS on a clean Windows runner, runs the unit
-tests, packages the portable build, computes checksums, signs the manifest and
-creates a **draft release** with four assets:
+The workflow builds ODRYSS on a clean Windows runner, runs the unit tests,
+packages the portable build, compiles a per-user Inno Setup installer, computes
+checksums and signs the update manifest. It creates a **draft release** with
+five assets:
 
 ```
-odryss-windows-x64-vX.Y.Z.zip     the update package
-checksums.txt                     SHA-256 of that exact zip
+ODRYSS-Setup-X.Y.Z.exe             first-time Windows installer
+odryss-windows-x64-vX.Y.Z.zip     canonical built-in updater package
+checksums.txt                     SHA-256 of the installer and update ZIP
 update-manifest.json              what the updater reads
 update-manifest.json.sig          Ed25519 signature over the manifest (pinned key)
 ```
+
+The installer defaults to `%LOCALAPPDATA%\Programs\ODRYSS`, so it can update
+its own files without administrator access. The portable ZIP remains the
+updater payload. The installer is not Authenticode-signed; Windows may show a
+publisher or SmartScreen warning when it is first downloaded.
 
 If the signing secret is missing the run fails before creating the release —
 an unsigned release would be ignored by every ODRYSS client.
@@ -118,11 +125,12 @@ the same code as a final version (e.g. `v1.1.0`).
 - [ ] `odryss_tests.exe` passes (71/71 for v0.9.13)
 - [ ] optionally: `scripts\test-updater.ps1` and `scripts\test-crash.ps1` pass
 - [ ] `ODRYSS_SIGNING_KEY` secret matches the pinned key in `update_key.cpp`
-- [ ] tag pushed → draft has all four assets incl. `update-manifest.json.sig`
+- [ ] tag pushed → draft has all five assets, including the installer and
+      `update-manifest.json.sig`
 - [ ] draft reviewed, then **Publish release**
 - [ ] test the real updater from the previous version: *Check for updates* →
-      update pill → *Restart and update* (or run the new release's installer
-      zip once and let the next release update it)
+      update pill → *Restart and update* (or run the new release's Setup.exe
+      once and let the next release update it)
 
 ## Rolling back a bad release
 
@@ -140,14 +148,13 @@ the version. The safe procedure:
    ship it in a release; then tag releases on the new repository. Do not
    delete old releases that users may be mid-download from.
 
-## Why there is no installer.exe asset
+## Windows installer and update package
 
-The update system ships the portable package: it swaps application files in
-place and leaves no registry footprint to migrate. An installer would be a
-second, harder-to-test packaging path with no benefit for updates. If you
-want one later, add an Inno Setup job to `release.yml` that wraps the same
-`dist\package` directory — but keep `odryss-windows-x64-<tag>.zip` as the
-canonical update payload.
+The optional Inno Setup installer is for first-time Windows installations. It
+wraps the same `dist\package` directory and installs per-user under
+`%LOCALAPPDATA%\Programs\ODRYSS`. The built-in updater continues to download
+and apply `odryss-windows-x64-<tag>.zip`; it does not run the Setup.exe. Keep
+the ZIP as the canonical update payload.
 
 ## Secrets
 

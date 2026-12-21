@@ -2,6 +2,13 @@
 
 ## v0.9.13 — Telegram and Signal messaging
 
+### Windows installer
+
+* Added a per-user Inno Setup installer, `ODRYSS-Setup-0.9.13.exe`. It installs
+  to `%LOCALAPPDATA%\Programs\ODRYSS` and adds a Start Menu shortcut, with an
+  optional desktop shortcut. The portable ZIP remains the built-in updater's
+  package.
+
 ### Telegram
 
 * Added Telegram Web in a browser side panel backed by a dedicated persistent

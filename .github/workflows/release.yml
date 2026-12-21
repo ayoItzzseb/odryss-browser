@@ -13,7 +13,8 @@
 #   4. zips it as odryss-windows-x64-<tag>.zip, writes checksums.txt;
 #   5. generates update-manifest.json (SHA-256 of the exact zip bytes) and
 #      signs it with the Ed25519 release key (update-manifest.json.sig);
-#   6. creates a draft GitHub release with those four assets.
+#   6. builds a per-user Inno Setup installer and creates/refreshes a draft
+#      GitHub release with the installer and four update assets.
 #
 # One repository secret is required:
 #   ODRYSS_SIGNING_KEY  base64 of the Ed25519 key file (the output of
@@ -77,6 +78,7 @@ jobs:
           "channel=$(if ($beta) { 'beta' } else { 'stable' })" >> $env:GITHUB_OUTPUT
           "prerelease=$(if ($beta) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
           "zip=odryss-windows-x64-$tag.zip" >> $env:GITHUB_OUTPUT
+          "installer=ODRYSS-Setup-$version.exe" >> $env:GITHUB_OUTPUT
           "repo=${{ github.repository }}" >> $env:GITHUB_OUTPUT
 
       # CEF 158 (~173 MB) is cached after the first successful run; the key
@@ -112,6 +114,35 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Config Release -Out dist\package
 
+      - name: Find or install Inno Setup
+        shell: pwsh
+        run: |
+          $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $iscc = if ($command) { $command.Source } else { $null }
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed (exit $LASTEXITCODE)" }
+            $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+            $candidates = @(
+              (Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"),
+              (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe")
+            )
+            $iscc = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "ISCC.exe was not found after installing Inno Setup" }
+          Add-Content -Path $env:GITHUB_ENV -Value "ISCC_PATH=$iscc" -Encoding utf8
+
+      - name: Build Windows installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          & $env:ISCC_PATH "/DAppVersion=$env:VERSION" "installer\ODRYSS.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed (exit $LASTEXITCODE)" }
+          $installer = "dist\ODRYSS-Setup-$env:VERSION.exe"
+          if (-not (Test-Path -LiteralPath $installer)) { throw "Installer output missing: $installer" }
+          Write-Host ("Installer ready: {0} ({1:N1} MB)" -f $installer, ((Get-Item $installer).Length / 1MB))
+
       - name: Create update zip + checksums + manifest
         shell: powershell
         env:
@@ -119,12 +150,18 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           CHANNEL: ${{ steps.meta.outputs.channel }}
           ZIPNAME: ${{ steps.meta.outputs.zip }}
+          INSTALLERNAME: ${{ steps.meta.outputs.installer }}
           ODRYSS_SIGNING_KEY_B64: ${{ secrets.ODRYSS_SIGNING_KEY }}
         run: |
           $ErrorActionPreference = "Stop"
           $tag = $env:TAG; $version = $env:VERSION; $channel = $env:CHANNEL
           $zipName = $env:ZIPNAME
+          $installerName = $env:INSTALLERNAME
           $pkgDir = "dist\package"
+          $installerPath = Join-Path "dist" $installerName
+          if (-not (Test-Path -LiteralPath $installerPath)) {
+            throw "Installer missing: $installerPath"
+          }
 
           if (-not $env:ODRYSS_SIGNING_KEY_B64) {
             throw "Repository secret ODRYSS_SIGNING_KEY is not configured - refusing to build an unsigned release."
@@ -148,10 +185,11 @@ jobs:
           # produces the app files directly).
           Compress-Archive -Path "$pkgDir\*" -DestinationPath "dist\$zipName" -Force
 
-          # checksums.txt (SHA256SUMS convention: <hash>  <filename>).
-          $hash = (Get-FileHash -Path "dist\$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $line = "$hash  $zipName"
-          [System.IO.File]::WriteAllText("dist\checksums.txt", $line + [Environment]::NewLine,
+          # checksums.txt covers both the updater ZIP and the user-facing installer.
+          $zipHash = (Get-FileHash -Path "dist\$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $installerHash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $lines = @("$zipHash  $zipName", "$installerHash  $installerName")
+          [System.IO.File]::WriteAllLines("dist\checksums.txt", $lines,
               (New-Object System.Text.UTF8Encoding($false)))
 
           # Use the tagged version's release-notes section. Read as UTF-8 so
@@ -189,8 +227,9 @@ jobs:
         run: |
           $tag = $env:TAG
           $zip = "${{ steps.meta.outputs.zip }}"
+          $installer = "${{ steps.meta.outputs.installer }}"
           $prerelease = "${{ steps.meta.outputs.prerelease }}" -eq "true"
-          $files = @("dist/$zip", "dist/checksums.txt",
+          $files = @("dist/$zip", "dist/$installer", "dist/checksums.txt",
             "dist/update-manifest.json", "dist/update-manifest.json.sig")
           $existingJson = & gh release view $tag --json isDraft 2>$null
           $viewExit = $LASTEXITCODE
