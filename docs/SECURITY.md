@@ -69,16 +69,22 @@ file paths in errors are stripped to basenames). The separate CEF log
 (`logs/cef.log`, WARN level) contains Chromium-internal messages and is
 rotated implicitly by CEF.
 
-## Data collection
+## Data collection and network requests
 
-None. ODRYSS has no telemetry, no crash reporting, no update pings, and no
-analytics. The only outbound requests besides user navigation are:
-search-suggestion fetches to the selected engine (disableable), favicon
-downloads for sites the user visits, and filter-list updates performed
-through the build script (in-app list updates are roadmap; the browser
-itself never fetches lists on its own at runtime in this version).
+ODRYSS has no telemetry, analytics, or crash-record uploads. Browsing history
+and profile data are stored locally. Outbound requests include user navigation,
+optional search suggestions, and favicon fetches for visited sites. When
+automatic update checks are enabled (on by default), the browser also requests
+public release metadata from GitHub. See [AUTO_UPDATER.md](AUTO_UPDATER.md) for
+the schedule and download flow. Filter lists are fetched by the build helper;
+the running browser does not update those lists over the network.
 
 ## Updater
 
-None bundled. Updates are manual (replace the package). This avoids an
-attack channel until a signed updater is designed.
+The Windows build includes an updater. It checks public GitHub release
+metadata, accepts only releases carrying all required assets, and verifies the
+detached Ed25519 signature before parsing the manifest. The package hash is
+checked before installation. Updating requires the user to choose **Restart and
+update**; the updater does not replace files while the browser is running. See
+[AUTO_UPDATER.md](AUTO_UPDATER.md) and [UPDATE_SECURITY.md](UPDATE_SECURITY.md)
+for implementation and threat-model details.

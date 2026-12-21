@@ -15,7 +15,7 @@ privacy are all documented there.
 
 ## Reporting a vulnerability
 
-This is a private development repository. If you find a vulnerability:
+This is a public repository. If you find a vulnerability:
 
 1. Do **not** open a public issue.
 2. Describe the component (file + function), the precondition, and the
@@ -33,13 +33,14 @@ on request.
 - The UI bridge rejects non-internal origins (see `bridge_router.cpp`).
 - Downloads are never executed automatically.
 - Filter lists are parsed as data — never executed.
-- No telemetry, no outbound requests beyond user navigation, the
-  configurable search suggestions, and favicon fetches for visited sites.
+- No telemetry or browsing-history uploads. Outbound requests also include
+  configurable search suggestions, favicon fetches, and optional scheduled
+  checks of the public GitHub Releases API for signed updates. See
+  [docs/SECURITY.md](docs/SECURITY.md) for the full network and privacy notes.
 
 ## Security-relevant configuration
 
 - `.github/dependabot.yml` — automated dependency version updates.
-- `.github/workflows/codeql.yml` — manual-trigger CodeQL scan (requires
-  GitHub Advanced Security on private repositories; documented in
+- `.github/workflows/codeql.yml` — manual-trigger CodeQL scan (documented in
   docs/BUILD.md).
 - `.github/workflows/build.yml` — build + unit tests on Windows runners.

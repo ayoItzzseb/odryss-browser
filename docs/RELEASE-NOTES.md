@@ -1,5 +1,14 @@
 # ODRYSS release notes
 
+## v0.9.12 — integration guidance and release documentation
+
+* Added a repository-specific comparison and implementation plan for possible
+  Telegram and Signal integrations, including starter code and test gates.
+  Neither messaging client is implemented or included in this release.
+* Corrected security and build documentation to reflect the signed updater,
+  the current 67-test native suite, and the public repository's disclosure
+  policy. Aligned the CMake and Windows resource versions with this tag.
+
 ## v0.9.11 — signed updates, find bar, per-site zoom, crash recovery
 
 This release adds the three missing browsing features and closes the biggest

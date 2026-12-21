@@ -47,8 +47,7 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch_deps.ps1
 # 4. Configure + build (Release by default)
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Config Release
 
-# 5. Unit tests (39 checks: JSON, omnibox classification, filter parser,
-#    bookmarks persistence, settings)
+# 5. Unit tests (67 C++ unit tests)
 .\build\Release\odryss_tests.exe
 
 # 6. Run ODRYSS
@@ -102,7 +101,7 @@ error.
 | --- | --- | --- |
 | `-DODRYSS_ENABLE_SANDBOX=ON/OFF` | ON | Sandbox-enabled bootstrap build (recommended; OFF is not supported by fetch/build scripts) |
 | `-DODRYSS_BUILD_TESTS=ON/OFF` | ON | Build `odryss_tests` |
-| `-DODRYSS_VERSION=x` | 0.9.1 | Embedded version string |
+| `-DODRYSS_VERSION=x` | 0.9.12 | Embedded version string |
 
 ## CI notes
 
@@ -125,7 +124,7 @@ file). The build copies `ui/` next to the executable.
 
 ## Verifying the build
 
-1. `odryss_tests.exe` prints `39 passed, 0 failed`.
+1. `odryss_tests.exe` prints `67 passed, 0 failed`.
 2. Launch `odryss.exe`: the start page shows the ODRYSS logo, "Ad and tracker
    blocking active" in the footer (after filter lists load), and the
    downloads badge appears in the toolbar.

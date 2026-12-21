@@ -21,7 +21,7 @@ project; the rules below keep the codebase consistent and auditable.
 
 ```powershell
 scripts\build.ps1 -Config Release
-.\build\Release\odryss_tests.exe   # 39 checks must pass
+.\build\Release\odryss_tests.exe   # 67 tests must pass
 ```
 
 Unit tests live in `tests/unit` and are deliberately CEF-free (pure logic:
@@ -47,8 +47,8 @@ privacy: fix allowlist persistence for stripped hosts
 
 ## Reporting security issues
 
-See SECURITY.md. Please do not open public issues for anything that looks
-exploitable; the repository is private, but the same discipline applies.
+See [SECURITY.md](SECURITY.md). Do not open a public issue for a suspected
+vulnerability; contact the repository owner through GitHub as described there.
 
 ## License
 

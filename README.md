@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.11-ff8738?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.12-ff8738?style=flat-square">
   <img alt="Engine" src="https://img.shields.io/badge/engine-CEF%20158-4a9eff?style=flat-square">
   <img alt="Language" src="https://img.shields.io/badge/C%2B%2B-17-00599c?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-2ea043?style=flat-square">
@@ -39,11 +39,11 @@ Chromium fork, and no telemetry.
 | Tabs | Multiple tabs with sleeping (unloads idle tabs, audio/download aware), restore, duplicate, reopen closed |
 | Browsing | Find in page (`Ctrl+F`: highlights all matches, match counter, Enter/Shift+Enter, Esc), per-site zoom (`Ctrl+Plus`/`Ctrl+Minus`/`Ctrl+0`, 25–500 %, remembered per host) |
 | Privacy | Native EasyList/EasyPrivacy ad and tracker blocking (113k+ rules), per-site allowlist, permission prompts, tracker counter |
-| Data | SQLite (WAL) for bookmarks, history, downloads, sessions and settings; no data leaves the machine |
+| Data | SQLite (WAL) stores bookmarks, history, downloads, sessions and settings locally; ODRYSS has no telemetry or browsing-history uploads |
 | Downloads | Manager with pause/resume, progress and open/reveal |
 | Extensions | Loads unpacked MV2/MV3 folders through Chromium's `--load-extension` (subset — see [docs/EXTENSIONS.md](docs/EXTENSIONS.md)) |
-| Private windows | Separate request context with an in-memory-free cache path |
-| Updates | **Ed25519-signed manifests** (pinned public key; signature checked before parsing), SHA-256-verified package, URL-allowlisted, with backup, health check and automatic rollback |
+| Private windows | Separate request context with memory-only storage |
+| Updates | Windows updater: **Ed25519-signed manifests** (pinned public key; signature checked before parsing), SHA-256-verified package, URL-allowlisted, with backup, health check and automatic rollback; Linux updates are manual |
 | Crash safety | Crash handler writes a minidump + crash record; an unclean shutdown is detected via a running marker, the session is restored even if restore is off, and the UI says so |
 | Diagnostics | `odrss://diagnostics` with live process memory and the last crash record; `odrss://about`, `settings`, `history`, `downloads`, `bookmarks` |
 
@@ -154,6 +154,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
 | [docs/BUILD.md](docs/BUILD.md) | Full build instructions and troubleshooting |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Modules, process model, window/UI layer, bridge |
 | [docs/SECURITY.md](docs/SECURITY.md) | Sandbox, security boundaries, privacy design |
+| [docs/MESSAGING_INTEGRATION.md](docs/MESSAGING_INTEGRATION.md) | Signal and Telegram integration options, architecture, starter code and test gates |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | Extension support: what works, what does not |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Benchmark procedure and measured results |
 | [docs/AUTO_UPDATER.md](docs/AUTO_UPDATER.md) · [docs/UPDATE_SECURITY.md](docs/UPDATE_SECURITY.md) | Update system, signed manifests (Ed25519), offline test harness, threat model |
@@ -164,7 +165,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
 
 ## Status
 
-Version **0.9.11**. The browser launches, renders sites with Chromium 158,
+Version **0.9.12** is a documentation and release-preparation update. It does
+not ship a Signal or Telegram client. The browser launches and renders sites with Chromium 158,
 handles multiple tabs, finds text in pages, remembers per-site zoom, persists
 data, blocks ads/trackers, survives crashes without losing the session, and
 installs its own Ed25519-signed updates. Known gaps are tracked in
