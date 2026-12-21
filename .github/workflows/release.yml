@@ -32,7 +32,16 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing or new version tag to build (for example v0.9.12)
+        required: true
+        type: string
+      source_ref:
+        description: Source branch, tag, or commit to build (defaults to the selected ref)
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -40,16 +49,24 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
 
       - name: Derive version/tag
         id: meta
         shell: pwsh
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            $tag = $env:REQUESTED_TAG
+          } else {
+            $tag = $env:GITHUB_REF_NAME
+          }
           if ($tag -notmatch '^v\d+\.\d+\.\d+(-beta\.\d+)?$') {
             throw "unsupported tag format: $tag"
           }
@@ -137,9 +154,15 @@ jobs:
           [System.IO.File]::WriteAllText("dist\checksums.txt", $line + [Environment]::NewLine,
               (New-Object System.Text.UTF8Encoding($false)))
 
-          # Release notes from the tag's commit message (BOM-free UTF-8).
-          $notes = (git log -1 --format=%B $tag | Out-String).Trim()
-          if (-not $notes) { $notes = "ODRYSS $version" }
+          # Use the tagged version's release-notes section. Read as UTF-8 so
+          # non-ASCII punctuation is preserved in the signed manifest.
+          $releaseNotes = Get-Content -LiteralPath "docs\RELEASE-NOTES.md" -Raw -Encoding UTF8
+          $pattern = "(?ms)^## v$([Regex]::Escape($version))(?:\s|$).*?(?=^## v|\z)"
+          $notesMatch = [Regex]::Match($releaseNotes, $pattern)
+          if (-not $notesMatch.Success) {
+            throw "No v$version section found in docs\RELEASE-NOTES.md"
+          }
+          $notes = $notesMatch.Value.Trim()
           [System.IO.File]::WriteAllText("dist\notes.txt", $notes + [Environment]::NewLine,
               (New-Object System.Text.UTF8Encoding($false)))
 
@@ -167,11 +190,28 @@ jobs:
           $tag = $env:TAG
           $zip = "${{ steps.meta.outputs.zip }}"
           $prerelease = "${{ steps.meta.outputs.prerelease }}" -eq "true"
-          $args = @("release", "create", $tag,
-            "--draft", "--title", "ODRYSS $tag",
-            "--notes-file", "dist/notes.txt",
-            "dist/$zip", "dist/checksums.txt", "dist/update-manifest.json",
-            "dist/update-manifest.json.sig")
-          if ($prerelease) { $args += "--prerelease" }
-          gh @args
-          Write-Host "DRAFT release created for $tag. Publish it in the GitHub UI to ship it to all ODRYSS installations."
+          $files = @("dist/$zip", "dist/checksums.txt",
+            "dist/update-manifest.json", "dist/update-manifest.json.sig")
+          $existingJson = & gh release view $tag --json isDraft 2>$null
+          $viewExit = $LASTEXITCODE
+          if ($viewExit -eq 0) {
+            $existingRelease = $existingJson | ConvertFrom-Json
+            if (-not $existingRelease.isDraft) {
+              throw "Refusing to replace assets on published release $tag."
+            }
+            $uploadArgs = @("release", "upload", $tag) + $files + @("--clobber")
+            & gh @uploadArgs
+            if ($LASTEXITCODE -ne 0) { throw "Could not refresh assets on draft $tag." }
+            & gh release edit $tag --title "ODRYSS $tag" --notes-file dist/notes.txt --draft
+            if ($LASTEXITCODE -ne 0) { throw "Could not refresh notes on draft $tag." }
+            Write-Host "Refreshed existing DRAFT release $tag; it remains unpublished."
+          } else {
+            $createArgs = @("release", "create", $tag,
+              "--draft", "--title", "ODRYSS $tag",
+              "--notes-file", "dist/notes.txt")
+            $createArgs += $files
+            if ($prerelease) { $createArgs += "--prerelease" }
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "Could not create draft release $tag." }
+            Write-Host "DRAFT release created for $tag. Publish it in the GitHub UI to ship it to all ODRYSS installations."
+          }
