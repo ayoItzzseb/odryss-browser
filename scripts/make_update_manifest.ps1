@@ -77,7 +77,7 @@ $hash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvar
 
 $notes = ""
 if ($NotesFile -and (Test-Path -LiteralPath $NotesFile)) {
-    $notes = (Get-Content -LiteralPath $NotesFile -Raw -ErrorAction SilentlyContinue)
+    $notes = (Get-Content -LiteralPath $NotesFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)
     if ($notes) { $notes = $notes.Trim() }
 }
 if (-not $notes) { $notes = "ODRYSS $Version." }
