@@ -8,13 +8,11 @@
 #
 # What it does:
 #   1. builds ODRYSS on a clean Windows runner (VS 2022 toolchain there);
-#   2. runs the unit tests - a failing test aborts the release;
-#   3. packages the portable build (package.ps1, includes apply_update.ps1);
-#   4. zips it as odryss-windows-x64-<tag>.zip, writes checksums.txt;
-#   5. generates update-manifest.json (SHA-256 of the exact zip bytes) and
-#      signs it with the Ed25519 release key (update-manifest.json.sig);
-#   6. builds a per-user Inno Setup installer and creates/refreshes a draft
-#      GitHub release with the installer and four update assets.
+#   2. runs the native unit tests;
+#   3. packages the portable build and compiles a per-user Inno Setup installer;
+#   4. installs Setup.exe in isolation and tests the signed updater end to end;
+#   5. zips the portable package, writes checksums, and signs its update manifest;
+#   6. creates/refreshes a draft with the installer and four updater assets.
 #
 # One repository secret is required:
 #   ODRYSS_SIGNING_KEY  base64 of the Ed25519 key file (the output of
@@ -36,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing or new version tag to build (for example v0.9.13)
+        description: Existing or new version tag to build (for example v0.9.14)
         required: true
         type: string
       source_ref:
@@ -142,6 +140,12 @@ jobs:
           $installer = "dist\ODRYSS-Setup-$env:VERSION.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer output missing: $installer" }
           Write-Host ("Installer ready: {0} ({1:N1} MB)" -f $installer, ((Get-Item $installer).Length / 1MB))
+
+      - name: Test signed updater from installed Setup.exe
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: ./scripts/test-updater.ps1 -InstallerPath "dist/ODRYSS-Setup-$env:VERSION.exe"
 
       - name: Create update zip + checksums + manifest
         shell: powershell

@@ -1,13 +1,21 @@
 # ODRYSS release notes
 
-## v0.9.13 — Telegram and Signal messaging
+## v0.9.14 — Windows installer and updater verification
 
 ### Windows installer
 
-* Added a per-user Inno Setup installer, `ODRYSS-Setup-0.9.13.exe`. It installs
+* Added a per-user Inno Setup installer, `ODRYSS-Setup-0.9.14.exe`. It installs
   to `%LOCALAPPDATA%\Programs\ODRYSS` and adds a Start Menu shortcut, with an
   optional desktop shortcut. The portable ZIP remains the built-in updater's
   package.
+
+### Auto-updater verification
+
+* Release CI installs the generated Setup.exe in an isolated per-user
+  directory, then tests signed update download, tamper rejection, package
+  replacement, browser relaunch, and the post-update health check.
+
+## v0.9.13 — Telegram and Signal messaging
 
 ### Telegram
 

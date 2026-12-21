@@ -27,6 +27,7 @@
 #   ... -SkipApply       only the feed/signature/download checks (fast)
 #   ... -Keep            keep the work directory for inspection
 #   ... -WorkDir <dir>   use a specific work directory
+#   ... -InstallerPath <setup.exe> install that build before testing its updater
 #
 # Requires a prior build (scripts\build.ps1): odryss_sign.exe,
 # odryss_update_probe.exe and the Release portable runtime must exist.
@@ -34,7 +35,8 @@
 param(
     [switch]$SkipApply,
     [switch]$Keep,
-    [string]$WorkDir = ""
+    [string]$WorkDir = "",
+    [string]$InstallerPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,6 +47,14 @@ $probe = Join-Path $tools "odryss_update_probe.exe"
 $releaseDir = Join-Path $root "build\Release"
 $manifestScript = Join-Path $root "scripts\make_update_manifest.ps1"
 $applyScript = Join-Path $root "scripts\apply_update.ps1"
+
+if ($InstallerPath) {
+    if (-not (Test-Path -LiteralPath $InstallerPath)) {
+        Write-Host "FAIL: installer not found: $InstallerPath" -ForegroundColor Red
+        exit 1
+    }
+    $InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
+}
 
 foreach ($p in @($signer, $probe, $applyScript, $manifestScript,
                  (Join-Path $releaseDir "odryss.exe"),
@@ -188,10 +198,20 @@ try {
     $otherHex = ($otherHex -replace '^public-hex:\s*', '').Trim()
 
     # -----------------------------------------------------------------------
-    # 2. Build the test release package
+    # 2. Build the test release package and prepare the installed version
     # -----------------------------------------------------------------------
-    Write-Host "[2/5] Test package"
-    Copy-Runtime $installDir $currentVersion $false
+    Write-Host "[2/5] Test package and install"
+    if ($InstallerPath) {
+        $setupArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=`"$installDir`""
+        $setupProcess = Start-Process -FilePath $InstallerPath -ArgumentList $setupArgs -Wait -PassThru
+        Check ($setupProcess.ExitCode -eq 0) "Setup.exe installs into an isolated per-user directory" ("(exit $($setupProcess.ExitCode))")
+        if ($setupProcess.ExitCode -ne 0) { throw "Setup.exe failed with exit code $($setupProcess.ExitCode)" }
+        $installedVersion = (Get-Content -LiteralPath (Join-Path $installDir "version.txt") -Raw).Trim()
+        Check ((Test-Path -LiteralPath (Join-Path $installDir "odryss.exe")) -and
+               $installedVersion -eq $currentVersion) "installed Setup.exe files match version $currentVersion"
+    } else {
+        Copy-Runtime $installDir $currentVersion $false
+    }
     Copy-Runtime $pkgRoot $newVersion $true
     $zipPath = Join-Path $stage $zipName
     [System.IO.Compression.ZipFile]::CreateFromDirectory(
@@ -418,6 +438,25 @@ catch {
 finally {
     if ($serverProc -and -not $serverProc.HasExited) {
         try { Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue } catch { }
+    }
+    if ($InstallerPath -and -not $Keep) {
+        $uninstaller = Join-Path $installDir "unins000.exe"
+        if (Test-Path -LiteralPath $uninstaller) {
+            try {
+                $uninstallProcess = Start-Process -FilePath $uninstaller `
+                    -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+                if ($uninstallProcess.ExitCode -ne 0) {
+                    $script:Fail++
+                    Write-Host "  FAIL  test installer uninstaller returned $($uninstallProcess.ExitCode)" -ForegroundColor Red
+                }
+            } catch {
+                $script:Fail++
+                Write-Host ("  FAIL  could not remove test install: " + $_.Exception.Message) -ForegroundColor Red
+            }
+        } else {
+            $script:Fail++
+            Write-Host "  FAIL  test installer uninstaller was missing" -ForegroundColor Red
+        }
     }
     Remove-Item Env:ODRYSS_UPDATE_TEST -ErrorAction SilentlyContinue
     Remove-Item Env:ODRYSS_UPDATE_API_BASE -ErrorAction SilentlyContinue

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.9.13-ff8738?style=flat-square">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.9.14-ff8738?style=flat-square">
   <img alt="Engine" src="https://img.shields.io/badge/engine-CEF%20158-4a9eff?style=flat-square">
   <img alt="Language" src="https://img.shields.io/badge/C%2B%2B-17-00599c?style=flat-square">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-2ea043?style=flat-square">
@@ -109,7 +109,7 @@ assets/       branding (logo, icon), filter-list attribution, third-party notice
 resources/    Windows resource script, manifest, icon
 scripts/      one-click bootstrap, fetch/build/package helpers, update tools,
               test-updater.ps1 and test-crash.ps1 end-to-end tests
-tests/        unit tests (C++, 67 cases) and UI/script harnesses
+tests/        unit tests (C++, 71 cases) and UI/script harnesses
 docs/         architecture, build, security, release and limitation docs
 third_party/  tweetnacl/ vendored (public domain, committed);
               cef/ and sqlite/ fetched by scripts - not committed
@@ -126,7 +126,7 @@ directly in `third_party/tweetnacl/` (see its `README.md` for provenance).
 .\build\Release\odryss_tests.exe
 ```
 
-67 unit tests covering URL handling, the update manifest/selector/URL
+71 unit tests covering URL handling, the update manifest/selector/URL
 allow-list, Ed25519 signatures, semver ordering, JSON escapes, the privacy rule
 engine, zoom math and config defaults. They run in CI on every push
 (`.github/workflows/build.yml`).
@@ -138,10 +138,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
 ```
 
-- **test-updater.ps1** (offline, 22 checks): builds a throwaway signing key,
-  a real signed release and a loopback GitHub-API stand-in; verifies a good
-  signature is accepted, tampered/unsigned/wrong-key manifests are rejected,
-  and runs the real `apply_update.ps1` swap, relaunch and health check.
+- **test-updater.ps1** (offline): builds a throwaway signing key, a signed
+  release and a loopback GitHub-API stand-in; verifies valid signatures,
+  rejects tampered or wrong-key manifests, and runs the real update swap,
+  relaunch and health check. Release CI installs Setup.exe into an isolated
+  per-user directory before running this test.
 - **test-crash.ps1** (21 checks): deliberately crashes the browser
   (`ODRYSS_TEST_CRASH`), checks the crash record + minidump + running marker,
   verifies the next start force-restores the session and shows the one-time
@@ -165,7 +166,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
 
 ## Status
 
-Version **0.9.13** adds Telegram Web in a side panel and a text-focused Signal
+Version **0.9.14** adds a per-user Windows Setup.exe installer and an
+installer-to-updater end-to-end check in release CI. The signed portable ZIP
+remains the built-in updater package.
+
+Version **0.9.13** added Telegram Web in a side panel and a text-focused Signal
 page that uses a separately installed `signal-cli` companion process. Telegram
 uses an isolated persistent browser context; Signal links by QR code and
 supports direct and group text messaging. The browser also renders sites with
