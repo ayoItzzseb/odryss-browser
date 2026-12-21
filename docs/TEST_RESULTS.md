@@ -1,5 +1,11 @@
 # Test results and release checks
 
+## v0.9.13 release draft verification
+
+[Release workflow 50893879646](https://github.com/ayoItzzseb/odryss-browser/actions/runs/50893879646) completed successfully for commit `2486bae`. The Windows Release build passed, the native suite reported 71 passed and 0 failed, and packaging, manifest signing, and draft creation succeeded.
+
+The unpublished [ODRYSS v0.9.13 draft](https://github.com/ayoItzzseb/odryss-browser/releases/tag/untagged-22696ef2297099eb1b45) contains all four required assets: the Windows package, checksums, update manifest, and detached signature. Live Signal account linking still requires a manual check with `signal-cli` installed and a Signal phone account available.
+
 Audit snapshot: repository commit `8197668` (`v0.9.11`), checked on 2026-12-21. Telegram and Signal are not implemented in this version; see [MESSAGING_INTEGRATION.md](MESSAGING_INTEGRATION.md) for the proposed design and feature-specific test gates.
 
 ## Checks completed for this audit
