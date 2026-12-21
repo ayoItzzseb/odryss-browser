@@ -11,6 +11,7 @@
 #include "platform/paths.h"
 #include "util/cef_task_util.h"
 #include "util/log.h"
+#include "util/strings.h"
 
 namespace odr {
 
