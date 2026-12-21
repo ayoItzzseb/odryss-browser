@@ -11,15 +11,20 @@ Audit snapshot: repository commit `8197668` (`v0.9.11`), checked on 2026-12-21. 
 | GitHub Actions Windows build on the audited commit | [Build run 50585657785](https://github.com/ayoItzzseb/odryss-browser/actions/runs/50585657785) — completed successfully; native unit tests reported 67 passed, 0 failed; portable package completed. |
 | GitHub Actions release pipeline for `v0.9.11` | [Release run 50586185408](https://github.com/ayoItzzseb/odryss-browser/actions/runs/50586185408) — build, 67 unit tests, package, signed manifest, and draft-release creation all succeeded. The draft has the Windows zip, checksum, manifest, and detached signature. |
 
+## v0.9.12 release draft verification
+
+[Final workflow run 50854271788](https://github.com/ayoItzzseb/odryss-browser/actions/runs/50854271788) completed successfully. Its Windows build and package steps passed, and the native suite reported 67 passed, 0 failed. The workflow refreshed the unpublished `v0.9.12` draft using source commit `27a5918`; the tag points to `b6eedc9`. The later source changes are limited to release-note encoding and workflow handling.
+
+The draft contains all four required assets. The downloaded zip's `version.txt` is `0.9.12`. Its SHA-256 matches both the manifest and `checksums.txt`. The manifest parses as UTF-8, preserves the em dash in its release notes, and its detached Ed25519 signature verifies against the pinned repository public key. GitHub still reports the release as a draft; it has not been published.
+
 The sandbox did not contain the fetched CEF and SQLite dependencies or a Windows toolchain. The native Windows build, C++ test binary, package scripts, updater/crash end-to-end scripts, and Windows GUI checklist were therefore not rerun locally.
 
-## Checks required before publishing a new release
+## Remaining checks before publishing v0.9.12
 
-- Run `scripts\bootstrap.ps1`, `scripts\build.ps1 -Config Release`, and `build\Release\odryss_tests.exe` on a clean Windows machine. Confirm 67/67 tests pass.
 - Run `scripts\test-updater.ps1` and `scripts\test-crash.ps1` on the Windows release build. Retain their full output and confirm the expected checks pass.
 - Complete [MANUAL_TESTS.md](../tests/manual/MANUAL_TESTS.md), especially startup, permissions, private-window storage, downloads, updater, and clean shutdown.
-- Confirm the generated release draft is for the intended tag and includes `odryss-windows-x64-<tag>.zip`, `checksums.txt`, `update-manifest.json`, and `update-manifest.json.sig`.
-- Verify the signature against the pinned public key, confirm the manifest's package hash matches the zip, and inspect the zip's version before publishing. Publishing remains a human review step.
+- If Linux support is in scope for this release, build and run the CEF app on a supported Linux desktop; that path was not exercised here.
+- Review the draft in GitHub and publish it manually only after those checks. The release remains a draft until a maintainer chooses **Publish**.
 - Do not advertise Telegram or Signal as shipped until the implementation passes the applicable checks in [MESSAGING_INTEGRATION.md](MESSAGING_INTEGRATION.md).
 
 ## GitHub release state at the initial audit
