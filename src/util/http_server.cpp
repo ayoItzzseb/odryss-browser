@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <thread>
 
@@ -232,7 +233,21 @@ void HttpServer::AcceptLoop() {
       continue;
     }
     SetReceiveTimeout(client);
-    HandleConnection(static_cast<std::uintptr_t>(client));
+    try {
+      HandleConnection(static_cast<std::uintptr_t>(client));
+    } catch (const std::exception& error) {
+      CloseSocket(client);
+      try {
+        ODRLOG_ERROR("http: request handling failed: %s", error.what());
+      } catch (...) {
+      }
+    } catch (...) {
+      CloseSocket(client);
+      try {
+        ODRLOG_ERROR("http: request handling failed with an unknown exception");
+      } catch (...) {
+      }
+    }
   }
 }
 

@@ -41,6 +41,14 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$script:ManagedEnvironmentVariables = @(
+    "ODRYSS_UPDATE_TEST", "ODRYSS_UPDATE_API_BASE", "ODRYSS_UPDATE_PUBKEY",
+    "ODRYSS_USER_DIR"
+)
+$script:OriginalEnvironment = @{}
+foreach ($name in $script:ManagedEnvironmentVariables) {
+    $script:OriginalEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $tools = Join-Path $root "build\tools\Release"
 $signer = Join-Path $tools "odryss_sign.exe"
@@ -139,6 +147,22 @@ function Copy-Runtime([string]$dst, [string]$versionText, [bool]$marker) {
     }
 }
 
+# Stop every bootstrap/CEF process whose executable resides under the given
+# installation directory; this also cleans up subprocesses of a failed launch.
+function Stop-InstalledBrowser([string]$path) {
+    $prefix = [System.IO.Path]::GetFullPath($path).TrimEnd('\') + '\'
+    for ($i = 0; $i -lt 8; $i++) {
+        $procs = @(Get-CimInstance Win32_Process -Filter "Name='odryss.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) })
+        if ($procs.Count -eq 0) { return $true }
+        foreach ($p in $procs) {
+            try { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } catch { }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
 # ---------------------------------------------------------------------------
 # Work directory + versions
 # ---------------------------------------------------------------------------
@@ -164,8 +188,9 @@ $zipName = "odryss-windows-x64-$tag.zip"
 $keyDir = Join-Path $WorkDir "keys"
 $stage = Join-Path $WorkDir "stage"
 $pkgRoot = Join-Path $WorkDir "pkgroot"
-$installDir = Join-Path $WorkDir "install"
-$userDir = Join-Path $WorkDir "userdir"
+$runId = [guid]::NewGuid().ToString("N")
+$installDir = Join-Path $WorkDir ("install-é-" + $runId)
+$userDir = Join-Path $WorkDir ("user-ü-" + $runId)
 $updateDir = Join-Path $userDir "update"
 foreach ($d in @($keyDir, $stage, $pkgRoot, $installDir, $userDir, $updateDir)) {
     New-Item -ItemType Directory -Force -Path $d | Out-Null
@@ -214,6 +239,70 @@ try {
         $installedVersion = (Get-Content -LiteralPath (Join-Path $installDir "version.txt") -Raw).Trim()
         Check ((Test-Path -LiteralPath (Join-Path $installDir "odryss.exe")) -and
                $installedVersion -eq $currentVersion) "installed Setup.exe files match version $currentVersion"
+
+        # Launch the untouched installer payload before Copy-Runtime or the
+        # updater swap can replace any installed files. Unicode paths exercise
+        # the Windows UTF-8 filesystem boundary; the load marker proves more
+        # than merely starting the CEF bootstrap process.
+        $requiredRuntime = @("odryss.exe", "odryss.dll", "libcef.dll",
+            "chrome_elf.dll", "icudtl.dat", "resources.pak", "snapshot_blob.bin",
+            "v8_context_snapshot.bin", "chrome_100_percent.pak",
+            "chrome_200_percent.pak", "locales\en-US.pak", "ui\start\index.html")
+        $missingRuntime = @($requiredRuntime | Where-Object {
+            -not (Test-Path -LiteralPath (Join-Path $installDir $_))
+        })
+        $missingDetail = if ($missingRuntime.Count) {
+            "(missing: " + ($missingRuntime -join ", ") + ")"
+        } else { "" }
+        Check ($missingRuntime.Count -eq 0) "fresh Setup install contains all startup-critical runtime files" $missingDetail
+
+        if ($missingRuntime.Count -eq 0) {
+            $firstLaunchLog = Join-Path $userDir "logs\odryss.log"
+            $firstLaunchCefLog = Join-Path $userDir "logs\cef.log"
+            $savedUserDir = [Environment]::GetEnvironmentVariable("ODRYSS_USER_DIR", "Process")
+            $firstLaunchProcess = $null
+            $uiLoaded = $false
+            $processState = "not started"
+            $logTail = "<log not created>"
+            $cefTail = "<CEF log not created>"
+            try {
+                [Environment]::SetEnvironmentVariable("ODRYSS_USER_DIR", $userDir, "Process")
+                $firstLaunchProcess = Start-Process -FilePath (Join-Path $installDir "odryss.exe") `
+                    -WorkingDirectory $installDir -PassThru
+                $launchDeadline = (Get-Date).AddSeconds(45)
+                while ((Get-Date) -lt $launchDeadline) {
+                    if (Test-Path -LiteralPath $firstLaunchLog) {
+                        try {
+                            $logText = [System.IO.File]::ReadAllText($firstLaunchLog)
+                            if ($logText -match 'startup: chrome UI main frame loaded') {
+                                $uiLoaded = $true
+                                break
+                            }
+                        } catch { }
+                    }
+                    if ($firstLaunchProcess.HasExited) { break }
+                    Start-Sleep -Milliseconds 250
+                }
+                if ($firstLaunchProcess.HasExited) {
+                    $processState = "exited with code $($firstLaunchProcess.ExitCode)"
+                } else {
+                    $processState = "still running after the wait"
+                }
+                if (Test-Path -LiteralPath $firstLaunchLog) {
+                    $logTail = ((Get-Content -LiteralPath $firstLaunchLog -Tail 30 -ErrorAction SilentlyContinue) -join " | ")
+                }
+                if (Test-Path -LiteralPath $firstLaunchCefLog) {
+                    $cefTail = ((Get-Content -LiteralPath $firstLaunchCefLog -Tail 20 -ErrorAction SilentlyContinue) -join " | ")
+                }
+                Check $uiLoaded "untouched Setup payload launches and completes the internal start-page load" `
+                    "(process: $processState; odryss.log: $logTail; cef.log: $cefTail)"
+            } finally {
+                if (-not (Stop-InstalledBrowser $installDir)) {
+                    Check $false "first-launch browser processes were cleaned up"
+                }
+                [Environment]::SetEnvironmentVariable("ODRYSS_USER_DIR", $savedUserDir, "Process")
+            }
+        }
     } else {
         Copy-Runtime $installDir $currentVersion $false
     }
@@ -418,6 +507,13 @@ try {
         Remove-Item Env:ODRYSS_UPDATE_API_BASE -ErrorAction SilentlyContinue
         Remove-Item Env:ODRYSS_UPDATE_PUBKEY -ErrorAction SilentlyContinue
 
+        # Do not let the first-install run's old startup marker satisfy the
+        # post-update launch health assertion.
+        $browserLog = Join-Path $userDir "logs\odryss.log"
+        if (Test-Path -LiteralPath $browserLog) {
+            Remove-Item -LiteralPath $browserLog -Force
+        }
+
         $prev = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         $applyOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $applyScript -TaskFile $taskPath 2>&1 | Out-String
@@ -439,23 +535,15 @@ try {
         Check ((Test-Path -LiteralPath (Join-Path $installDir "apply_update.ps1"))) "apply_update.ps1 is present after the swap"
         Check (-not (Test-Path -LiteralPath (Join-Path $updateDir "install-pending"))) "install-pending cleared"
         Check (-not (Test-Path -LiteralPath (Join-Path $updateDir "health-ok"))) "health-ok consumed and cleaned up"
-        $browserLog = Join-Path $userDir "logs\odryss.log"
         $browserStarted = $false
         if (Test-Path -LiteralPath $browserLog) {
-            $browserStarted = (Get-Content -LiteralPath $browserLog -Raw) -match 'startup: CEF initialized'
+            $browserStarted = (Get-Content -LiteralPath $browserLog -Raw) -match 'startup: chrome UI main frame loaded'
         }
-        Check $browserStarted "relaunched ODRYSS browser started and wrote its health marker"
+        Check $browserStarted "relaunched ODRYSS browser completed the internal page load and wrote its health marker"
 
         # Close the relaunched test browser (and its CEF child processes).
-        $installPrefix = $installDir.TrimEnd('\') + '\'
-        for ($i = 0; $i -lt 6; $i++) {
-            $procs = @(Get-CimInstance Win32_Process -Filter "Name='odryss.exe'" -ErrorAction SilentlyContinue |
-                Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installPrefix, [System.StringComparison]::OrdinalIgnoreCase) })
-            if ($procs.Count -eq 0) { break }
-            foreach ($p in $procs) {
-                try { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } catch { }
-            }
-            Start-Sleep -Milliseconds 600
+        if (-not (Stop-InstalledBrowser $installDir)) {
+            Check $false "updated browser processes were cleaned up"
         }
     } else {
         Write-Host "[5/5] apply_update.ps1 swap skipped (-SkipApply)" -ForegroundColor DarkGray
@@ -470,6 +558,10 @@ catch {
 finally {
     if ($serverProc -and -not $serverProc.HasExited) {
         try { Stop-Process -Id $serverProc.Id -Force -ErrorAction SilentlyContinue } catch { }
+    }
+    if (-not (Stop-InstalledBrowser $installDir)) {
+        $script:Fail++
+        Write-Host "  FAIL  ODRYSS processes remain under the test install directory" -ForegroundColor Red
     }
     if ($InstallerPath -and -not $Keep) {
         $uninstaller = Join-Path $installDir "unins000.exe"
@@ -490,10 +582,9 @@ finally {
             Write-Host "  FAIL  test installer uninstaller was missing" -ForegroundColor Red
         }
     }
-    Remove-Item Env:ODRYSS_UPDATE_TEST -ErrorAction SilentlyContinue
-    Remove-Item Env:ODRYSS_UPDATE_API_BASE -ErrorAction SilentlyContinue
-    Remove-Item Env:ODRYSS_UPDATE_PUBKEY -ErrorAction SilentlyContinue
-    Remove-Item Env:ODRYSS_USER_DIR -ErrorAction SilentlyContinue
+    foreach ($name in $script:ManagedEnvironmentVariables) {
+        [Environment]::SetEnvironmentVariable($name, $script:OriginalEnvironment[$name], "Process")
+    }
     if ($script:Fail -ne 0) { $exitCode = 1 }
     if ($Keep) {
         Write-Host ""

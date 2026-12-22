@@ -7,8 +7,17 @@
 | UI regression suite | `cd tests/ui && npm ci && npm test` — 11 passed, 0 failed. |
 | TypeScript | `npx --yes --package typescript@5.9.3 tsc --noEmit -p tsconfig.json` — exit code 0. |
 | Focused native regressions | Compiled with `g++` on Linux — 4 passed, 0 failed: HTTP path confinement and bounded shutdown, plus three Signal process tests including child-exit notification. |
+| Follow-up HTTP/path regression after the launch-fix edits | Compiled with `g++ -std=c++17 -Wall -Wextra -Werror` — 1 passed, including a non-ASCII UTF-8 UI-root path on Linux. Windows-specific UTF-16 branches remain pending CI. |
 | UI dependency audit | `npm audit --audit-level=high` — 0 vulnerabilities after updating jsdom to 27.3.0. |
 | Diff validation | `git diff --check` — passed. |
+
+After the installed v0.9.15 Setup test was reported to finish without a visible
+window, review found that the earlier updater E2E replaced the installed files
+before it tested relaunch; it never launched the untouched installer payload.
+The follow-up now launches that original payload from a non-ASCII install path,
+checks required CEF files, and waits for the internal chrome main-frame load
+marker.
+This new Windows gate is pending a fresh release workflow run.
 
 The full Windows/CEF build, complete native suite, Inno Setup build, and installed-app updater E2E are not runnable in this sandbox: CEF, SQLite, PowerShell, Inno Setup, and a Windows toolchain are unavailable. The GitHub release workflow must pass those gates before the v0.9.15 draft is ready for review. No changes are made to the published v0.9.13 or v0.9.14 releases.
 

@@ -213,9 +213,12 @@ jobs:
           Remove-Item "dist\client-pinned.pub", "dist\key-check.txt", "dist\key-check.sig" -Force
 
           # Package layout sanity before zipping.
-          foreach ($f in @("odryss.exe", "libcef.dll", "resources.pak",
-                           "ui\start\index.html", "apply_update.ps1",
-                           "version.txt")) {
+          foreach ($f in @("odryss.exe", "odryss.dll", "libcef.dll",
+                           "chrome_elf.dll", "icudtl.dat", "resources.pak",
+                           "snapshot_blob.bin", "v8_context_snapshot.bin",
+                           "chrome_100_percent.pak", "chrome_200_percent.pak",
+                           "locales\en-US.pak", "ui\start\index.html",
+                           "apply_update.ps1", "version.txt")) {
             if (-not (Test-Path (Join-Path $pkgDir $f))) {
               throw "package is missing $f"
             }

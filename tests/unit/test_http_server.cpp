@@ -74,9 +74,11 @@ std::string Get(const uint16_t port, const std::string& path) {
 
 ODR_TEST(http_server_confines_requests_to_page_roots) {
   const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const std::string temp_name =
+      std::string("odryss-http-test-") + "\xC3\xA9-" + std::to_string(stamp);
   const std::filesystem::path temp =
       std::filesystem::temp_directory_path() /
-      ("odryss-http-test-" + std::to_string(stamp));
+      std::filesystem::u8path(temp_name);
   const auto ui = temp / "ui";
   const auto start = ui / "start";
   const auto favicons = temp / "favicons";

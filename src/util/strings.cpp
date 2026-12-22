@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <string>
 #include <sstream>
 
 #if defined(_WIN32)
@@ -17,6 +18,62 @@
 #endif
 
 namespace odr {
+
+#if defined(_WIN32)
+namespace {
+
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  const int length = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+      static_cast<int>(utf8.size()), nullptr, 0);
+  if (length <= 0) return {};
+  std::wstring wide(static_cast<std::size_t>(length), L'\0');
+  if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                          static_cast<int>(utf8.size()), wide.data(), length) !=
+      length) {
+    return {};
+  }
+  return wide;
+}
+
+bool DeleteDirRecursiveWide(const std::wstring& path) {
+  std::wstring pattern = path;
+  if (pattern.empty() || (pattern.back() != L'\\' && pattern.back() != L'/')) {
+    pattern.push_back(L'\\');
+  }
+  pattern.push_back(L'*');
+
+  WIN32_FIND_DATAW entry{};
+  HANDLE search = FindFirstFileW(pattern.c_str(), &entry);
+  if (search == INVALID_HANDLE_VALUE) return false;
+
+  bool ok = true;
+  do {
+    const std::wstring name(entry.cFileName);
+    if (name == L"." || name == L"..") continue;
+    std::wstring child = path;
+    if (child.empty() || (child.back() != L'\\' && child.back() != L'/')) {
+      child.push_back(L'\\');
+    }
+    child += name;
+
+    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+      if ((entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        ok = (RemoveDirectoryW(child.c_str()) != 0) && ok;
+      } else {
+        ok = DeleteDirRecursiveWide(child) && ok;
+      }
+    } else {
+      ok = (DeleteFileW(child.c_str()) != 0) && ok;
+    }
+  } while (FindNextFileW(search, &entry));
+  FindClose(search);
+  return (RemoveDirectoryW(path.c_str()) != 0) && ok;
+}
+
+}  // namespace
+#endif
 
 std::string AsciiLower(const std::string& s) {
   std::string out = s;
@@ -137,7 +194,12 @@ std::string PathExtension(const std::string& path) {
 }
 
 bool ReadFileBytes(const std::string& path, std::string* out) {
+#if defined(_WIN32)
+  const std::wstring wide_path = Utf8ToWide(path);
+  FILE* f = wide_path.empty() ? nullptr : _wfopen(wide_path.c_str(), L"rb");
+#else
   FILE* f = std::fopen(path.c_str(), "rb");
+#endif
   if (!f) return false;
   std::fseek(f, 0, SEEK_END);
   long size = std::ftell(f);
@@ -154,20 +216,45 @@ bool ReadFileBytes(const std::string& path, std::string* out) {
 
 bool WriteFileBytes(const std::string& path, const std::string& data) {
   std::string tmp = path + ".tmp";
+#if defined(_WIN32)
+  const std::wstring wide_tmp = Utf8ToWide(tmp);
+  const std::wstring wide_path = Utf8ToWide(path);
+  if (wide_tmp.empty() || wide_path.empty()) return false;
+  FILE* f = _wfopen(wide_tmp.c_str(), L"wb");
+#else
   FILE* f = std::fopen(tmp.c_str(), "wb");
+#endif
   if (!f) return false;
   size_t wrote = data.empty() ? 0 : std::fwrite(data.data(), 1, data.size(), f);
   bool ok = std::fclose(f) == 0 && wrote == data.size();
   if (!ok) {
+#if defined(_WIN32)
+    DeleteFileW(wide_tmp.c_str());
+#else
     std::remove(tmp.c_str());
+#endif
     return false;
   }
+#if defined(_WIN32)
+  if (MoveFileExW(wide_tmp.c_str(), wide_path.c_str(),
+                  MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    return true;
+  }
+  DeleteFileW(wide_tmp.c_str());
+  return false;
+#else
   std::remove(path.c_str());
   return std::rename(tmp.c_str(), path.c_str()) == 0;
+#endif
 }
 
 bool FileExists(const std::string& path) {
+#if defined(_WIN32)
+  const std::wstring wide_path = Utf8ToWide(path);
+  FILE* f = wide_path.empty() ? nullptr : _wfopen(wide_path.c_str(), L"rb");
+#else
   FILE* f = std::fopen(path.c_str(), "rb");
+#endif
   if (!f) return false;
   std::fclose(f);
   return true;
@@ -175,7 +262,9 @@ bool FileExists(const std::string& path) {
 
 bool DirExists(const std::string& path) {
 #if defined(_WIN32)
-  DWORD attr = GetFileAttributesA(path.c_str());
+  const std::wstring wide_path = Utf8ToWide(path);
+  if (wide_path.empty()) return false;
+  DWORD attr = GetFileAttributesW(wide_path.c_str());
   return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY);
 #else
   struct stat st;
@@ -186,7 +275,9 @@ bool DirExists(const std::string& path) {
 bool CreateDirRecursive(const std::string& path) {
   if (path.empty()) return false;
 #if defined(_WIN32)
-  DWORD attr = GetFileAttributesA(path.c_str());
+  const std::wstring wide_path = Utf8ToWide(path);
+  if (wide_path.empty()) return false;
+  DWORD attr = GetFileAttributesW(wide_path.c_str());
   if (attr != INVALID_FILE_ATTRIBUTES) return (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
 #else
   struct stat st;
@@ -199,7 +290,11 @@ bool CreateDirRecursive(const std::string& path) {
     if (!CreateDirRecursive(parent)) return false;
   }
 #if defined(_WIN32)
-  return CreateDirectoryA(path.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS;
+  if (CreateDirectoryW(wide_path.c_str(), nullptr)) return true;
+  if (GetLastError() != ERROR_ALREADY_EXISTS) return false;
+  attr = GetFileAttributesW(wide_path.c_str());
+  return attr != INVALID_FILE_ATTRIBUTES &&
+         (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
 #else
   return ::mkdir(path.c_str(), 0755) == 0 || errno == EEXIST;
 #endif
@@ -207,23 +302,8 @@ bool CreateDirRecursive(const std::string& path) {
 
 bool DeleteDirRecursive(const std::string& path) {
 #if defined(_WIN32)
-  // Handled via SHFileOperation-free approach: iterate with FindFirstFile.
-  std::string pattern = path + "\\*";
-  WIN32_FIND_DATAA fd;
-  HANDLE h = FindFirstFileA(pattern.c_str(), &fd);
-  if (h == INVALID_HANDLE_VALUE) return false;
-  do {
-    std::string name = fd.cFileName;
-    if (name == "." || name == "..") continue;
-    std::string child = path + "\\" + name;
-    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-      DeleteDirRecursive(child);
-    } else {
-      DeleteFileA(child.c_str());
-    }
-  } while (FindNextFileA(h, &fd));
-  FindClose(h);
-  return RemoveDirectoryA(path.c_str()) != 0;
+  const std::wstring wide_path = Utf8ToWide(path);
+  return !wide_path.empty() && DeleteDirRecursiveWide(wide_path);
 #else
   DIR* dir = ::opendir(path.c_str());
   if (dir) {

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <string>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -18,6 +19,23 @@ namespace {
 std::mutex g_mutex;
 FILE* g_file = nullptr;
 LogLevel g_min_level = LogLevel::kInfo;
+
+#if defined(_WIN32)
+FILE* OpenLogFileUtf8(const std::string& path) {
+  if (path.empty()) return nullptr;
+  const int length = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, path.data(), static_cast<int>(path.size()),
+      nullptr, 0);
+  if (length <= 0) return nullptr;
+  std::wstring wide_path(static_cast<std::size_t>(length), L'\0');
+  if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.data(),
+                          static_cast<int>(path.size()), wide_path.data(),
+                          length) != length) {
+    return nullptr;
+  }
+  return _wfopen(wide_path.c_str(), L"ab");
+}
+#endif
 
 const char* LevelTag(LogLevel level) {
   switch (level) {
@@ -36,7 +54,11 @@ void InitLogging(const std::string& log_file, LogLevel min_level) {
   g_min_level = min_level;
   if (!log_file.empty() && !g_file) {
     // Open in append mode so startup diagnostics survive shutdown crashes.
+#if defined(_WIN32)
+    g_file = OpenLogFileUtf8(log_file);
+#else
     g_file = std::fopen(log_file.c_str(), "ab");
+#endif
   }
 }
 

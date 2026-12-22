@@ -212,7 +212,7 @@ void ClientHandler::OnLoadEnd(CefRefPtr<CefBrowser> browser,
     auto& timings = AppContext::instance().timings();
     if (timings.chrome_ui_loaded_ms == 0) {
       timings.chrome_ui_loaded_ms = NowMs();
-      ODRLOG_INFO("startup: chrome UI painted");
+      ODRLOG_INFO("startup: chrome UI main frame loaded");
     }
   }
   if (role_ == Role::kContent && owner_window_) {

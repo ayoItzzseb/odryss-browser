@@ -49,7 +49,7 @@ same way.
 | Filter parse: 113,999 rules (EasyList + EasyPrivacy, 3.7 MB) | ~1 s |
 | Cold start to CEF initialized | logged in `odryss.log` |
 | Cold start to first window | logged in `odryss.log` |
-| Cold start to chrome UI painted | logged in `odryss.log` |
+| Cold start to chrome UI main frame loaded | logged in `odryss.log` |
 | Idle memory (browser + subprocesses, 1 tab) | see benchmark script |
 | Process model | single exe; browser + GPU + network + utility + zygote + renderers |
 

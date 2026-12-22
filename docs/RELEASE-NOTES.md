@@ -11,6 +11,10 @@
   its session state. A deliberate tab close during sleep still removes it.
 * Startup now restores every persisted non-private window, rather than only
   the first window slot.
+* Core Windows file/directory helpers and startup logging now convert UTF-8
+  paths to wide Win32 APIs, covering non-ASCII installation and profile paths.
+  The UI server also contains request-handler exceptions so a malformed
+  request cannot terminate its accept thread.
 * Permission prompt IDs are generated process-wide, preventing simultaneous
   prompts in different windows from colliding.
 * Managed extensions are scanned at startup before Chromium receives its
@@ -31,6 +35,10 @@
 * Stable and beta build versions are passed consistently into the binary,
   package, and installer. Inno Setup receives a separate numeric Windows file
   version, so prerelease labels do not break installer compilation.
+* The installer now selects the desktop shortcut by default. Packaging fails
+  when required CEF startup files are absent, and release CI launches the
+  untouched Setup.exe payload from a non-ASCII install path and waits for the
+  internal chrome main-frame load marker before exercising the updater.
 * Release CI verifies that the signing secret matches the public key pinned in
   the client before signing release assets. The updater E2E suite now checks
   that wrong hashes and filenames in `checksums.txt` are rejected. The release

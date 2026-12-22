@@ -25,7 +25,7 @@ Write-Host "Packaging into $Out ..."
 # bootstrap launcher (copied by the build) that loads the DLL and keeps
 # the Chromium sandbox enabled.
 Copy-Item "$binDir\odryss.exe" $Out -Force
-Copy-Item "$binDir\odryss.dll" $Out -Force -ErrorAction SilentlyContinue
+Copy-Item "$binDir\odryss.dll" $Out -Force -ErrorAction Stop
 Copy-Item "$binDir\odryss_tests.exe" $Out -Force -ErrorAction SilentlyContinue
 
 # CEF runtime binaries and resources (skip build-only leftovers).
@@ -47,6 +47,20 @@ if (Test-Path $locales) {
 # UI + assets (already copied by the build, but keep them fresh).
 Copy-Item (Join-Path $root "ui") (Join-Path $Out "ui") -Recurse -Force
 Copy-Item (Join-Path $root "assets") (Join-Path $Out "assets") -Recurse -Force
+
+# Refuse to produce a seemingly successful package that cannot start CEF or
+# serve its initial internal page. Optional GPU/runtime helpers remain copied
+# when present above, but these files are required for every Windows release.
+$requiredRuntime = @("odryss.exe", "odryss.dll", "libcef.dll", "chrome_elf.dll",
+                     "icudtl.dat", "resources.pak", "snapshot_blob.bin",
+                     "v8_context_snapshot.bin", "chrome_100_percent.pak",
+                     "chrome_200_percent.pak", "locales\en-US.pak",
+                     "ui\start\index.html")
+foreach ($f in $requiredRuntime) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Out $f))) {
+        throw "package is missing startup-critical file $f"
+    }
+}
 
 # License documents.
 Copy-Item (Join-Path $root "LICENSE") $Out -Force

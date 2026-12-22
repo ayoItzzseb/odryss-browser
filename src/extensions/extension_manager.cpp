@@ -3,6 +3,7 @@
 
 #include <ctime>
 #include <functional>
+#include <string>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -18,6 +19,42 @@
 #include "util/strings.h"
 
 namespace odr {
+namespace {
+
+#if defined(_WIN32)
+std::wstring Utf8ToWide(const std::string& utf8) {
+  if (utf8.empty()) return {};
+  const int length = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+      static_cast<int>(utf8.size()), nullptr, 0);
+  if (length <= 0) return {};
+  std::wstring wide(static_cast<std::size_t>(length), L'\0');
+  if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                          static_cast<int>(utf8.size()), wide.data(), length) !=
+      length) {
+    return {};
+  }
+  return wide;
+}
+
+std::string WideToUtf8(const wchar_t* wide) {
+  if (!wide || !*wide) return {};
+  const int wide_length = lstrlenW(wide);
+  const int byte_length = WideCharToMultiByte(
+      CP_UTF8, WC_ERR_INVALID_CHARS, wide, wide_length, nullptr, 0, nullptr,
+      nullptr);
+  if (byte_length <= 0) return {};
+  std::string utf8(static_cast<std::size_t>(byte_length), '\0');
+  if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, wide_length,
+                          utf8.data(), byte_length, nullptr, nullptr) !=
+      byte_length) {
+    return {};
+  }
+  return utf8;
+}
+#endif
+
+}  // namespace
 
 ExtensionManager::ExtensionManager(Database* db, SettingsService* settings)
     : db_(db), settings_(settings), extensions_dir_(GetExtensionsDir()) {}
@@ -87,16 +124,19 @@ void ExtensionManager::ScanAndLoad() {
   if (!DirExists(extensions_dir_)) return;
 
 #if defined(_WIN32)
-  std::string pattern = extensions_dir_ + "\\*";
-  WIN32_FIND_DATAA fd;
-  HANDLE h = FindFirstFileA(pattern.c_str(), &fd);
+  std::wstring pattern = Utf8ToWide(extensions_dir_);
+  if (pattern.empty()) return;
+  pattern += L"\\*";
+  WIN32_FIND_DATAW fd{};
+  HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
   if (h == INVALID_HANDLE_VALUE) return;
   do {
-    std::string name = fd.cFileName;
+    std::string name = WideToUtf8(fd.cFileName);
+    if (name.empty()) continue;
     if (name == "." || name == "..") continue;
     if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
     extensions_.push_back(ReadManifest(PathJoin(extensions_dir_, name), name));
-  } while (FindNextFileA(h, &fd));
+  } while (FindNextFileW(h, &fd));
   FindClose(h);
 #else
   DIR* dir = opendir(extensions_dir_.c_str());
@@ -193,26 +233,38 @@ std::string ExtensionManager::ImportFromDirectory(const std::string& source_dir)
       [&](const std::string& src, const std::string& dst) -> bool {
     if (!CreateDirRecursive(dst)) return false;
 #if defined(_WIN32)
-    std::string pat = src + "\\*";
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pat.c_str(), &fd);
+    std::wstring pat = Utf8ToWide(src);
+    if (pat.empty()) return false;
+    pat += L"\\*";
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW(pat.c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return false;
+    bool copy_ok = true;
     do {
-      std::string name = fd.cFileName;
+      std::string name = WideToUtf8(fd.cFileName);
+      if (name.empty()) {
+        copy_ok = false;
+        break;
+      }
       if (name == "." || name == "..") continue;
       std::string s = PathJoin(src, name);
       std::string d = PathJoin(dst, name);
       if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-        if (!copy_tree(s, d)) return false;
+        if (!copy_tree(s, d)) {
+          copy_ok = false;
+          break;
+        }
       } else {
         std::string data;
-        if (!ReadFileBytes(s, &data)) return false;
-        if (!WriteFileBytes(d, data)) return false;
+        if (!ReadFileBytes(s, &data) || !WriteFileBytes(d, data)) {
+          copy_ok = false;
+          break;
+        }
         ++copied;
       }
-    } while (FindNextFileA(h, &fd));
+    } while (FindNextFileW(h, &fd));
     FindClose(h);
-    return true;
+    return copy_ok;
 #else
     DIR* dir = opendir(src.c_str());
     if (!dir) return false;

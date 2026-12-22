@@ -20,6 +20,7 @@
 | `odryss_tests.exe` not found after build | Looked in the wrong directory | With the VS generator it is `build\Release\odryss_tests.exe` |
 | `LNK1104: cannot open file '...\cef_sandbox.lib'` | v0.9.1 linked a library that CEF 158 no longer ships | Fixed in v0.9.2 (bootstrap sandbox model). Update your source tree |
 | `odryss.exe` starts but immediately exits / runs without the sandbox | The launcher exe was started without `odryss.dll` next to it | Keep `odryss.exe` (CEF bootstrap) and `odryss.dll` (the browser client) in the same folder - the build and `scripts\package.ps1` arrange this |
+| Setup finishes but ODRYSS shows no window | A shortcut can be missing on older installs, or startup may fail before the internal page has loaded | Check Start Menu → ODRYSS or run `%LOCALAPPDATA%\Programs\ODRYSS\odryss.exe` directly. New installers select the desktop shortcut by default. Check the log paths below; if `odryss.log` is absent, startup failed before logging initialized. Include the Windows version/build and any matching **Windows Logs → Application** error |
 
 If `START-HERE.bat` fails: the window tells you the failing step and the log
 file `build\bootstrap.log` contains everything. Send that log back — it has
@@ -62,8 +63,11 @@ the real error even when the console output scrolled away.
 | `%LOCALAPPDATA%\ODRYSS\logs\odryss.log` | ODRYSS lifecycle, timings, counters (no URLs) |
 | `%LOCALAPPDATA%\ODRYSS\logs\cef.log` | Chromium internal warnings/errors (may contain URLs at DEBUG level; WARN by default) |
 
-When reporting a bug: include `odryss.log`, the last 50 lines of `cef.log`,
-the ODRYSS version from the diagnostics page, and the reproduction steps.
+When reporting a launch bug: include the Windows version/build and the last 30
+lines of `odryss.log` (or say if it does not exist), plus any matching Windows
+Application event. If present, include the last 50 lines of `cef.log`. For
+other bugs, include the ODRYSS version from the diagnostics page and the
+reproduction steps.
 Never attach full page URLs you consider private — the default logs already
 avoid them.
 
