@@ -97,10 +97,10 @@ void OdryssApp::OnContextInitialized() {
     }
   });
 
-  // Update system: confirm a freshly applied update started cleanly, then
-  // run the automatic update check on a self-rescheduling timer (15s after
-  // launch, then every 6 hours; the service additionally throttles itself).
-  update::UpdateService::NoteHealthyStartup();
+  // Update system: the healthy-startup marker is written only after the
+  // chrome UI main frame loads successfully (ClientHandler::OnLoadEnd). Run
+  // automatic checks on a self-rescheduling timer (15s after launch, then
+  // every 6 hours; the service additionally throttles itself).
   struct UpdateRepeater {
     static void Tick() {
       if (!AppContext::TryInstance()) return;

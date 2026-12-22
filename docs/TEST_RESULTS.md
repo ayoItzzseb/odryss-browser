@@ -17,10 +17,13 @@ before it tested relaunch; it never launched the untouched installer payload.
 The follow-up now launches that original payload from a non-ASCII install path,
 checks required CEF files, and waits for the internal chrome main-frame load
 marker.
-This new Windows gate is pending a fresh release workflow run.
+The first Windows run was blocked by the packaging-list error below. After that
+was corrected, the workflow reached the real installer/updater gate.
 The first rerun, [workflow 51133291607](https://github.com/ayoItzzseb/odryss-browser/actions/runs/51133291607), reached packaging but stopped because the pinned CEF payload does not ship `snapshot_blob.bin`; it did not reach the installer test. That file remains copied when present but is no longer treated as required.
+The corrected run, [workflow 51134885497](https://github.com/ayoItzzseb/odryss-browser/actions/runs/51134885497), passed the Windows build, unit tests, package, and Inno Setup build. The installed-Setup updater test failed 2 of 28 checks: the untouched install exited with code 0 after CEF initialization and window creation/destruction but never logged the main-frame load marker; after the updater swapped in v0.9.16 test files, the relaunch did not produce the expected internal-page health marker. The other 26 updater checks passed. CI therefore stopped before generating assets or refreshing the unpublished draft.
+The follow-up tightens updater health confirmation to require HTTP 200 from the chrome UI main frame, logs window/browser/load/resource failures, and requires the chrome entry page plus its direct CSS/JavaScript assets in all package gates. On failure, CI preserves the app, CEF, and updater logs as a short-retention artifact. UI tests (11/11), TypeScript, and `git diff --check` pass locally; the Windows rebuild and installed-Setup E2E are pending the next tag-triggered workflow.
 
-The full Windows/CEF build, complete native suite, Inno Setup build, and installed-app updater E2E are not runnable in this sandbox: CEF, SQLite, PowerShell, Inno Setup, and a Windows toolchain are unavailable. The GitHub release workflow must pass those gates before the v0.9.15 draft is ready for review. No changes are made to the published v0.9.13 or v0.9.14 releases.
+Those Windows/CEF and installer tests cannot be reproduced inside this Linux sandbox; GitHub CI must pass the launch-health checks before the v0.9.15 draft is ready for review. No changes are made to the published v0.9.13 or v0.9.14 releases.
 
 ## v0.9.13 release verification
 

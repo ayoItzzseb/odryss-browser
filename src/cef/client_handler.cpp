@@ -21,6 +21,7 @@
 #include "settings/settings_service.h"
 #include "storage/database.h"
 #include "tabs/tab_manager.h"
+#include "update/update_service.h"
 #include "util/json.h"
 #include "util/log.h"
 #include "util/strings.h"
@@ -125,6 +126,10 @@ bool ClientHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
 
 void ClientHandler::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   browser_valid_ = true;
+  if (role_ == Role::kChromeUI) {
+    ODRLOG_INFO("startup: chrome UI browser created (id=%d)",
+                browser->GetIdentifier());
+  }
   if (role_ == Role::kContent && owner_window_) {
     owner_window_->tabs()->OnTabBrowserReady(
         tab_id_, CefBrowserView::GetForBrowser(browser), browser);
@@ -137,6 +142,10 @@ bool ClientHandler::DoClose(CefRefPtr<CefBrowser> browser) {
 }
 
 void ClientHandler::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
+  if (role_ == Role::kChromeUI) {
+    ODRLOG_INFO("startup: chrome UI browser closing (id=%d)",
+                browser->GetIdentifier());
+  }
   if (router_) router_->OnBeforeClose(browser);
   if (role_ == Role::kContent && owner_window_) {
     owner_window_->tabs()->OnTabBrowserClosed(tab_id_);
@@ -198,6 +207,9 @@ void ClientHandler::OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
 void ClientHandler::OnLoadStart(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame,
                                 TransitionType transition_type) {
+  if (role_ == Role::kChromeUI && frame->IsMain()) {
+    ODRLOG_INFO("startup: chrome UI main frame load started");
+  }
   if (role_ == Role::kContent && frame->IsMain()) {
     owner_window_->tabs()->OnTabLoadProgress(tab_id_, 5);
   }
@@ -206,13 +218,24 @@ void ClientHandler::OnLoadStart(CefRefPtr<CefBrowser> browser,
 void ClientHandler::OnLoadEnd(CefRefPtr<CefBrowser> browser,
                               CefRefPtr<CefFrame> frame, int httpStatusCode) {
   if (!frame->IsMain()) return;
-  if (role_ == Role::kChromeUI &&
-      frame->GetURL().ToString().rfind(
-          AppContext::instance().InternalPageUrl("chrome"), 0) == 0) {
-    auto& timings = AppContext::instance().timings();
-    if (timings.chrome_ui_loaded_ms == 0) {
-      timings.chrome_ui_loaded_ms = NowMs();
-      ODRLOG_INFO("startup: chrome UI main frame loaded");
+  if (role_ == Role::kChromeUI) {
+    const std::string url = frame->GetURL().ToString();
+    const std::string chrome_url =
+        AppContext::instance().InternalPageUrl("chrome");
+    ODRLOG_INFO("startup: chrome UI main frame load ended (status=%d)",
+                httpStatusCode);
+    if (url.rfind(chrome_url, 0) == 0 && httpStatusCode == 200) {
+      auto& timings = AppContext::instance().timings();
+      if (timings.chrome_ui_loaded_ms == 0) {
+        timings.chrome_ui_loaded_ms = NowMs();
+        ODRLOG_INFO("startup: chrome UI main frame loaded");
+        update::UpdateService::NoteHealthyStartup();
+      }
+    } else {
+      ODRLOG_ERROR(
+          "startup: chrome UI main frame did not load the expected page "
+          "(status=%d, url=%s)",
+          httpStatusCode, url.c_str());
     }
   }
   if (role_ == Role::kContent && owner_window_) {
@@ -253,6 +276,12 @@ void ClientHandler::OnLoadError(CefRefPtr<CefBrowser> browser,
   if (!frame->IsMain()) return;
   // ERR_ABORTED is normal (downloads, canceled navigations, popups).
   if (errorCode == ERR_ABORTED) return;
+  if (role_ == Role::kChromeUI) {
+    ODRLOG_ERROR("startup: chrome UI main frame load failed "
+                 "(code=%d, error=%s, url=%s)",
+                 static_cast<int>(errorCode), errorText.ToString().c_str(),
+                 failedUrl.ToString().c_str());
+  }
   if (role_ == Role::kContent && owner_window_) {
     owner_window_->tabs()->OnTabLoadError(tab_id_, failedUrl.ToString(),
                                           static_cast<int>(errorCode),

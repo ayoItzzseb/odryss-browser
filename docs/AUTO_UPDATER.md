@@ -166,8 +166,10 @@ What it does (requires a prior build; nothing else):
    rejected**; installed version equal to the release → up to date;
 5. stages the verified package for the real `apply_update.ps1`, which swaps
    the files in a portable install copy, relaunches the real ODRYSS browser
-   and verifies the health marker, `last-success.txt` and the swapped files
-   (the test then closes the relaunched browser).
+   and verifies that the internal chrome UI main frame loads before the health
+   marker, `last-success.txt` and swapped files are accepted (the test then
+   closes the relaunched browser). If the UI never loads, the applier rolls
+   back to the previous installation.
 
 `-SkipApply` stops after the verification checks (fast); `-Keep` keeps the
 work directory (default `%TEMP%\odryss-updater-test-<timestamp>`, or pass

@@ -519,8 +519,8 @@ bool UpdateService::InstallNow(std::string* error) {
 
 void UpdateService::NoteHealthyStartup() {
   // The apply helper writes <updateDir>\install-pending before launching the
-  // new build. Reaching this point (DB open, services up) proves the new
-  // version starts; confirm it so the helper can finalize the swap.
+  // new build. Reaching this point means the internal chrome UI main frame
+  // loaded successfully; confirm it so the helper can finalize the swap.
   std::string pending = PathJoin(UpdateDir(), "install-pending");
   if (!FileExists(pending)) return;
   WriteFileBytes(PathJoin(UpdateDir(), "health-ok"),

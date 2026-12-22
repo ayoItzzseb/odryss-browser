@@ -168,6 +168,15 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: ./scripts/test-updater.ps1 -InstallerPath "dist/ODRYSS-Setup-$env:VERSION.exe" -CurrentVersion $env:VERSION
 
+      - name: Upload updater diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: updater-diagnostics-${{ steps.meta.outputs.tag }}
+          path: dist/updater-test-logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Create update zip + checksums + manifest
         shell: powershell
         env:
@@ -217,7 +226,10 @@ jobs:
                            "chrome_elf.dll", "icudtl.dat", "resources.pak",
                            "v8_context_snapshot.bin", "chrome_100_percent.pak",
                            "chrome_200_percent.pak",
-                           "locales\en-US.pak", "ui\start\index.html",
+                           "locales\en-US.pak", "ui\chrome\index.html",
+                           "ui\chrome\chrome.css", "ui\chrome\chrome.js",
+                           "ui\shared\bridge.js", "ui\shared\tokens.css",
+                           "ui\start\index.html",
                            "apply_update.ps1", "version.txt")) {
             if (-not (Test-Path (Join-Path $pkgDir $f))) {
               throw "package is missing $f"

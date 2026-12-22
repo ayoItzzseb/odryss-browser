@@ -55,6 +55,9 @@ $requiredRuntime = @("odryss.exe", "odryss.dll", "libcef.dll", "chrome_elf.dll",
                      "icudtl.dat", "resources.pak", "v8_context_snapshot.bin",
                      "chrome_100_percent.pak",
                      "chrome_200_percent.pak", "locales\en-US.pak",
+                     "ui\chrome\index.html", "ui\chrome\chrome.css",
+                     "ui\chrome\chrome.js", "ui\shared\bridge.js",
+                     "ui\shared\tokens.css",
                      "ui\start\index.html")
 foreach ($f in $requiredRuntime) {
     if (-not (Test-Path -LiteralPath (Join-Path $Out $f))) {

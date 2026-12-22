@@ -17,10 +17,11 @@
 #      before but are NOT part of the new package are restored afterwards
 #      (nothing user-placed next to the browser is silently deleted).
 #   7. Write <updateDir>\install-pending, relaunch odryss.exe.
-#   8. Health check: the new build writes <updateDir>\health-ok once its
-#      database and services are up. Not present (or process died) within
-#      the timeout -> full rollback: kill the new process, restore the
-#      backup, relaunch the previous build, write last-error.txt.
+#   8. Health check: the new build writes <updateDir>\health-ok after its
+#      internal chrome UI main frame loads successfully. If it is not present
+#      or the process dies within the timeout, fully roll back: kill the new
+#      process, restore the backup, relaunch the previous build, and write
+#      last-error.txt.
 #   9. On success: delete backup + package + task file, write last-success.
 #
 # User data is NEVER touched: profiles, bookmarks, history, cookies and
@@ -299,7 +300,7 @@ try {
 }
 
 # ---------------------------------------------------------------------------
-# 8. Health check (new build must start far enough to open its database)
+# 8. Health check (the internal chrome UI main frame must load successfully)
 # ---------------------------------------------------------------------------
 $healthFile = Join-Path $updateDir "health-ok"
 $pendingFile = Join-Path $updateDir "install-pending"

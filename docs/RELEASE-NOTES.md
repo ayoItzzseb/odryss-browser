@@ -36,9 +36,11 @@
   package, and installer. Inno Setup receives a separate numeric Windows file
   version, so prerelease labels do not break installer compilation.
 * The installer now selects the desktop shortcut by default. Packaging fails
-  when required CEF startup files are absent, and release CI launches the
-  untouched Setup.exe payload from a non-ASCII install path and waits for the
-  internal chrome main-frame load marker before exercising the updater.
+  when required CEF or chrome UI startup files are absent. Release CI launches
+  the untouched Setup.exe payload from a non-ASCII install path. The updater
+  now marks a build healthy only after the internal chrome UI main frame
+  returns HTTP 200; otherwise, the installer helper rolls back. Startup logs
+  also record window-close and chrome-load failures for troubleshooting.
 * Release CI verifies that the signing secret matches the public key pinned in
   the client before signing release assets. The updater E2E suite now checks
   that wrong hashes and filenames in `checksums.txt` are rejected. The release

@@ -19,8 +19,9 @@
 #   5. (unless -SkipApply) stages the downloaded package in an isolated
 #      update directory (ODRYSS_USER_DIR), runs the real apply_update.ps1
 #      against a portable install copy, lets it relaunch the real ODRYSS
-#      browser, and verifies the health marker, last-success.txt and the
-#      swapped files. The relaunched browser is closed afterwards.
+#      browser, and verifies chrome UI readiness, the health marker,
+#      last-success.txt and the swapped files. The relaunched browser is
+#      closed afterwards.
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-updater.ps1
@@ -247,7 +248,11 @@ try {
         $requiredRuntime = @("odryss.exe", "odryss.dll", "libcef.dll",
             "chrome_elf.dll", "icudtl.dat", "resources.pak",
             "v8_context_snapshot.bin", "chrome_100_percent.pak",
-            "chrome_200_percent.pak", "locales\en-US.pak", "ui\start\index.html")
+            "chrome_200_percent.pak", "locales\en-US.pak",
+            "ui\chrome\index.html", "ui\chrome\chrome.css",
+            "ui\chrome\chrome.js", "ui\shared\bridge.js",
+            "ui\shared\tokens.css",
+            "ui\start\index.html")
         $missingRuntime = @($requiredRuntime | Where-Object {
             -not (Test-Path -LiteralPath (Join-Path $installDir $_))
         })
@@ -510,6 +515,13 @@ try {
         # Do not let the first-install run's old startup marker satisfy the
         # post-update launch health assertion.
         $browserLog = Join-Path $userDir "logs\odryss.log"
+        $cefLog = Join-Path $userDir "logs\cef.log"
+        if (Test-Path -LiteralPath $browserLog) {
+            Copy-Item -LiteralPath $browserLog -Destination (Join-Path $WorkDir "first-launch-odryss.log") -Force
+        }
+        if (Test-Path -LiteralPath $cefLog) {
+            Copy-Item -LiteralPath $cefLog -Destination (Join-Path $WorkDir "first-launch-cef.log") -Force
+        }
         if (Test-Path -LiteralPath $browserLog) {
             Remove-Item -LiteralPath $browserLog -Force
         }
@@ -536,10 +548,18 @@ try {
         Check (-not (Test-Path -LiteralPath (Join-Path $updateDir "install-pending"))) "install-pending cleared"
         Check (-not (Test-Path -LiteralPath (Join-Path $updateDir "health-ok"))) "health-ok consumed and cleaned up"
         $browserStarted = $false
+        $browserLogTail = "<log not created>"
+        $cefLogTail = "<CEF log not created>"
         if (Test-Path -LiteralPath $browserLog) {
-            $browserStarted = (Get-Content -LiteralPath $browserLog -Raw) -match 'startup: chrome UI main frame loaded'
+            $browserText = Get-Content -LiteralPath $browserLog -Raw
+            $browserStarted = $browserText -match 'startup: chrome UI main frame loaded'
+            $browserLogTail = ((Get-Content -LiteralPath $browserLog -Tail 30 -ErrorAction SilentlyContinue) -join " | ")
         }
-        Check $browserStarted "relaunched ODRYSS browser completed the internal page load and wrote its health marker"
+        if (Test-Path -LiteralPath $cefLog) {
+            $cefLogTail = ((Get-Content -LiteralPath $cefLog -Tail 20 -ErrorAction SilentlyContinue) -join " | ")
+        }
+        Check $browserStarted "relaunched ODRYSS browser completed the internal page load and wrote its health marker" `
+            "(odryss.log: $browserLogTail; cef.log: $cefLogTail)"
 
         # Close the relaunched test browser (and its CEF child processes).
         if (-not (Stop-InstalledBrowser $installDir)) {
@@ -584,6 +604,25 @@ finally {
     }
     foreach ($name in $script:ManagedEnvironmentVariables) {
         [Environment]::SetEnvironmentVariable($name, $script:OriginalEnvironment[$name], "Process")
+    }
+    if ($script:Fail -ne 0) {
+        $diagnosticDir = Join-Path $root "dist\updater-test-logs"
+        New-Item -ItemType Directory -Force -Path $diagnosticDir | Out-Null
+        $diagnosticFiles = @(
+            @{ Source = (Join-Path $WorkDir "first-launch-odryss.log"); Name = "first-launch-odryss.log" },
+            @{ Source = (Join-Path $WorkDir "first-launch-cef.log"); Name = "first-launch-cef.log" },
+            @{ Source = (Join-Path $userDir "logs\odryss.log"); Name = "updated-launch-odryss.log" },
+            @{ Source = (Join-Path $userDir "logs\cef.log"); Name = "updated-launch-cef.log" },
+            @{ Source = (Join-Path $updateDir "apply-update.log"); Name = "apply-update.log" },
+            @{ Source = (Join-Path $WorkDir "server.out"); Name = "server.out" },
+            @{ Source = (Join-Path $WorkDir "server.err"); Name = "server.err" }
+        )
+        foreach ($file in $diagnosticFiles) {
+            if (Test-Path -LiteralPath $file.Source) {
+                Copy-Item -LiteralPath $file.Source -Destination (Join-Path $diagnosticDir $file.Name) -Force
+            }
+        }
+        Write-Host "Failure diagnostics copied to: $diagnosticDir"
     }
     if ($script:Fail -ne 0) { $exitCode = 1 }
     if ($Keep) {

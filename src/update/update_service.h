@@ -74,9 +74,8 @@ class UpdateService {
   /// could not be located/started.
   bool InstallNow(std::string* error);
 
-  /// Writes the health marker the apply helper waits for, proving the new
-  /// version started far enough to open its database. Called by the app
-  /// shell on every successful startup.
+  /// Writes the health marker the apply helper waits for after the internal
+  /// chrome UI main frame has loaded successfully.
   static void NoteHealthyStartup();
 
   /// Full status for the bridge/UI (single JSON object).

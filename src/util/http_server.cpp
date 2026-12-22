@@ -321,6 +321,9 @@ void HttpServer::HandleConnection(std::uintptr_t client_handle) {
 
   std::string response;
   if (!ok) {
+    if (page == "chrome" || page == "shared") {
+      ODRLOG_ERROR("http: internal UI resource not found: %s", decoded.c_str());
+    }
     body =
         "<html><body><h1>404</h1><p>ODRYSS internal page not found.</p></body></html>";
     mime = "text/html; charset=utf-8";

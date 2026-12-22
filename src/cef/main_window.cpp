@@ -735,16 +735,20 @@ bool MainWindow::CanResize(CefRefPtr<CefWindow> window) {
 }
 
 void MainWindow::OnWindowCreated(CefRefPtr<CefWindow> window) {
-  // Geometry already applied in Create(); nothing extra required.
+  ODRLOG_INFO("window: native window created (slot=%lld)",
+              static_cast<long long>(slot_));
 }
 
 bool MainWindow::CanClose(CefRefPtr<CefWindow> window) {
   // Closing the window destroys its browsers; persist the session first.
+  ODRLOG_INFO("window: close requested (slot=%lld)",
+              static_cast<long long>(slot_));
   tab_manager_.PersistSession();
   return true;
 }
 
 void MainWindow::OnWindowClosing(CefRefPtr<CefWindow> window) {
+  ODRLOG_INFO("window: closing (slot=%lld)", static_cast<long long>(slot_));
   tab_manager_.PersistSession();
   // From here on the tabs are being torn down for good; their removals must
   // not overwrite the session saved above.
@@ -752,6 +756,8 @@ void MainWindow::OnWindowClosing(CefRefPtr<CefWindow> window) {
 }
 
 void MainWindow::OnWindowDestroyed(CefRefPtr<CefWindow> window) {
+  ODRLOG_INFO("window: destroyed callback (slot=%lld)",
+              static_cast<long long>(slot_));
   // The overlay widget dies with the window widget; drop the references.
   suggest_controller_ = nullptr;
   suggest_view_ = nullptr;
