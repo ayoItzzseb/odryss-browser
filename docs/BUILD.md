@@ -8,7 +8,7 @@
 | Visual Studio 2022 **or** 2026 | 17.x / 18.x | Desktop development with C++ workload; detected via vswhere |
 | CMake | 3.19+ (4.2+ for VS 2026) | VS-bundled CMake is found automatically |
 | Windows SDK | 10.x / 11.x | Installed with the VS C++ workload |
-| Node.js | 18+ | Only to rebuild the TypeScript UI (committed .js included) |
+| Node.js | 18+ for UI build; 22.12+ for UI tests | CI runs UI regression tests on Node 22 |
 | CEF | 158.0.7+g8900448+chromium-158.0.8127.108 | windows64 minimal (~181 MB download) |
 | SQLite | 3.55 amalgamation | Public domain, fetched by script |
 | Git | any | Optional but recommended |
@@ -47,8 +47,14 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch_deps.ps1
 # 4. Configure + build (Release by default)
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Config Release
 
-# 5. Unit tests (67 C++ unit tests)
+# 5. Native unit tests (the executable reports the current pass count)
 .\build\Release\odryss_tests.exe
+
+# 5a. UI regression tests
+cd tests\ui
+npm ci
+npm test
+cd ..\..
 
 # 6. Run ODRYSS
 .\build\Release\odryss.exe
@@ -101,7 +107,7 @@ error.
 | --- | --- | --- |
 | `-DODRYSS_ENABLE_SANDBOX=ON/OFF` | ON | Sandbox-enabled bootstrap build (recommended; OFF is not supported by fetch/build scripts) |
 | `-DODRYSS_BUILD_TESTS=ON/OFF` | ON | Build `odryss_tests` |
-| `-DODRYSS_VERSION=x` | 0.9.13 | Embedded version string |
+| `-DODRYSS_VERSION=x` | 0.9.15 | Embedded version string; release CI sets it from the stable or beta tag |
 
 ## CI notes
 
@@ -124,12 +130,13 @@ file). The build copies `ui/` next to the executable.
 
 ## Verifying the build
 
-1. `odryss_tests.exe` prints `67 passed, 0 failed`.
-2. Launch `odryss.exe`: the start page shows the ODRYSS logo, "Ad and tracker
+1. `odryss_tests.exe` completes with zero failures.
+2. `cd tests/ui && npm ci && npm test` completes with zero failures.
+3. Launch `odryss.exe`: the start page shows the ODRYSS logo, "Ad and tracker
    blocking active" in the footer (after filter lists load), and the
    downloads badge appears in the toolbar.
-3. Navigate to a real site (e.g. `example.com`) — the omnibox updates, the
+4. Navigate to a real site (e.g. `example.com`) — the omnibox updates, the
    blocked counter increments on ad-heavy pages.
-4. `odrss://diagnostics` (address bar: the internal pages live on the
+5. `odrss://diagnostics` (address bar: the internal pages live on the
    embedded localhost UI server; `chrome://diagnostics` style addresses are
    rewritten) shows versions, startup timings, and live per-process memory.

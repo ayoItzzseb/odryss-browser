@@ -4,6 +4,7 @@
 #ifndef ODRYSS_CEF_WINDOW_MANAGER_H_
 #define ODRYSS_CEF_WINDOW_MANAGER_H_
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,7 +27,8 @@ class WindowManager {
   /// (warning C4003 -> error C2220, then bogus C2059/C2761 errors).
   MainWindow* CreateMainWindow(const std::string& start_url,
                                bool is_private = false,
-                               bool restore_session = false);
+                               bool restore_session = false,
+                               int64_t restore_slot = 0);
 
   MainWindow* FindBySlot(int64_t slot);
   MainWindow* FocusedWindow();

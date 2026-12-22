@@ -12,6 +12,7 @@
 class SignalRpcProcess {
  public:
   using LineCallback = std::function<void(const std::string&)>;
+  using ExitCallback = std::function<void()>;
 
   SignalRpcProcess();
   ~SignalRpcProcess();
@@ -24,7 +25,7 @@ class SignalRpcProcess {
   // Starts: executable --data-dir data_dir jsonRpc
   // Returns false if the child cannot be started or the arguments are invalid.
   bool Start(const std::string& executable, const std::string& data_dir,
-             LineCallback line_callback);
+             LineCallback line_callback, ExitCallback exit_callback = {});
 
   // Writes one JSON-RPC request line (without an embedded CR or LF).
   bool WriteLine(const std::string& line);
@@ -36,6 +37,8 @@ class SignalRpcProcess {
 
   // Finds an installed signal-cli executable, or returns an empty string.
   static std::string FindSignalCliExecutable();
+  // Checks that a configured path points to a runnable executable.
+  static bool IsExecutablePath(const std::string& path);
 
  private:
   struct State;

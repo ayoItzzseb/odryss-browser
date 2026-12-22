@@ -40,6 +40,7 @@ class SignalService {
 
  private:
   void OnLine(const std::string& line);
+  void OnProcessExit();
   void OnReceive(const json::ValuePtr& params);
 
   SettingsService* settings_;

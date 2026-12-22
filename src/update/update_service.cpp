@@ -397,7 +397,12 @@ void UpdateService::WorkerDownload() {
                                    std::to_string(cs.status) + ")");
       return;
     }
-    std::string file_name = PathFileName(package_path);
+    // checksums.txt names the uploaded release asset, while package_path is a
+    // local staging name. Bind the checksum row to the signed manifest URL.
+    std::string asset_path = manifest.installer_url;
+    const size_t query = asset_path.find_first_of("?#");
+    if (query != std::string::npos) asset_path.resize(query);
+    const std::string file_name = PathFileName(asset_path);
     std::string lower_body = AsciiLower(cs.body);
     std::string want = AsciiLower(dl.sha256_hex);
     bool matched = false;

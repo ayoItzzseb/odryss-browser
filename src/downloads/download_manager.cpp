@@ -3,12 +3,18 @@
 
 #include <ctime>
 #include <functional>
+#include <thread>
 
 #if defined(_WIN32)
 #include <shellapi.h>
 #include <windows.h>
 #else
-#include <cstdlib>
+#include <cerrno>
+#include <spawn.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;
 #endif
 
 #include "app/app_context.h"
@@ -277,9 +283,30 @@ bool DownloadManager::OpenContainingFolder(int64_t db_id) const {
 #else
   std::string dir = item->target_path;
   size_t pos = dir.find_last_of('/');
-  if (pos != std::string::npos) dir = dir.substr(0, pos);
-  std::string cmd = "xdg-open \"" + dir + "\" &";
-  return std::system(cmd.c_str()) == 0;
+  if (pos == std::string::npos) {
+    dir = ".";
+  } else if (pos == 0) {
+    dir = "/";
+  } else {
+    dir = dir.substr(0, pos);
+  }
+  char* const arguments[] = {const_cast<char*>("xdg-open"), dir.data(), nullptr};
+  pid_t child = -1;
+  const int result = posix_spawnp(&child, "xdg-open", nullptr, nullptr,
+                                  arguments, environ);
+  if (result != 0) return false;
+  try {
+    std::thread([child] {
+      int status = 0;
+      while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+      }
+    }).detach();
+  } catch (...) {
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    }
+  }
+  return true;
 #endif
 }
 

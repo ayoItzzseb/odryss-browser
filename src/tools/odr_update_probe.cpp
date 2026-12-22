@@ -102,6 +102,54 @@ bool EndsWithI(const std::string& s, const std::string& suffix) {
   return true;
 }
 
+std::string AsciiLower(std::string value) {
+  for (char& c : value) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  }
+  return value;
+}
+
+std::string TrimAscii(std::string value) {
+  const size_t first = value.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return {};
+  const size_t last = value.find_last_not_of(" \t\r\n");
+  return value.substr(first, last - first + 1);
+}
+
+std::string UrlFileName(std::string url) {
+  const size_t query = url.find_first_of("?#");
+  if (query != std::string::npos) url.resize(query);
+  const size_t slash = url.find_last_of('/');
+  return slash == std::string::npos ? url : url.substr(slash + 1);
+}
+
+bool ChecksumMatchesAsset(const std::string& body, const std::string& hash,
+                          const std::string& asset_name) {
+  const std::string want_hash = AsciiLower(hash);
+  const std::string want_name = AsciiLower(asset_name);
+  size_t start = 0;
+  while (start <= body.size()) {
+    const size_t end = body.find('\n', start);
+    std::string line = TrimAscii(body.substr(
+        start, end == std::string::npos ? std::string::npos : end - start));
+    if (!line.empty()) {
+      const size_t split = line.find_first_of(" \t");
+      const std::string line_hash = AsciiLower(
+          split == std::string::npos ? line : line.substr(0, split));
+      std::string name = split == std::string::npos
+                             ? ""
+                             : TrimAscii(line.substr(split + 1));
+      if (!name.empty() && name.front() == '*') name.erase(name.begin());
+      const size_t slash = name.find_last_of("/\\");
+      if (slash != std::string::npos) name = name.substr(slash + 1);
+      if (line_hash == want_hash && AsciiLower(name) == want_name) return true;
+    }
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // --check
 // ---------------------------------------------------------------------------
@@ -168,13 +216,14 @@ int RunCheck(const std::string& channel_name, const std::string& app_version,
     return Fail(sel.version, "checksum mismatch: package does not match manifest SHA-256");
   }
 
-  // checksums.txt must list the same hash (production behaviour, read-only).
+  // checksums.txt must list the same hash for the exact published asset name.
   HttpResponse cs = HttpGet(sel.checksums_url, {}, 15000);
   if (!cs.ok || cs.status != 200) {
     DeleteFileUtf8(package_path);
     return Fail(sel.version, "checksums.txt download failed");
   }
-  bool matched = cs.body.find(dl.sha256_hex) != std::string::npos;
+  bool matched = ChecksumMatchesAsset(
+      cs.body, dl.sha256_hex, UrlFileName(manifest.installer_url));
   if (!matched) {
     DeleteFileUtf8(package_path);
     return Fail(sel.version, "package is not listed in checksums.txt with a matching SHA-256");

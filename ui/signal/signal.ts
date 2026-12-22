@@ -75,7 +75,7 @@ namespace SignalPage {
       option.value = "";
       option.textContent = "No linked accounts — link this browser";
       select.appendChild(option);
-    } else if ([...select.options].some((o) => o.value === previous)) {
+    } else if (Array.from(select.options).some((o) => o.value === previous)) {
       select.value = previous;
     }
   }

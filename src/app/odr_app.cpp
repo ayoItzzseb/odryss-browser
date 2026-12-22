@@ -3,7 +3,8 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <ctime>
+#include <string>
+#include <vector>
 
 #include "app/app_context.h"
 #include "cef/main_window.h"
@@ -15,6 +16,7 @@
 #include "include/cef_task.h"
 #include "include/wrapper/cef_message_router.h"
 #include "settings/settings_service.h"
+#include "storage/database.h"
 #include "update/update_service.h"
 #include "util/cef_task_util.h"
 #include "util/log.h"
@@ -130,12 +132,33 @@ void OdryssApp::OnContextInitialized() {
     AppContext::instance().SetCrashRestoreNotice(true);
   }
 
-  // First window. Restore the previous session when enabled (or after a
-  // crash).
+  // Restore every saved window slot, not just the first. Private windows are
+  // deliberately excluded from session persistence.
   bool restore = recovered || AppContext::instance().settings()->GetBool(
                                   SettingsService::kRestoreSession, true);
-  AppContext::instance().windows()->CreateMainWindow(
-      AppContext::instance().InternalPageUrl("start"), false, restore);
+  const std::string start_url = AppContext::instance().InternalPageUrl("start");
+  WindowManager* windows = AppContext::instance().windows();
+  int restored_windows = 0;
+  if (restore && AppContext::instance().db()) {
+    std::vector<int64_t> saved_slots;
+    {
+      auto slots = AppContext::instance().db()->Prepare(
+          "SELECT DISTINCT window_slot FROM session_tabs WHERE is_private=0 "
+          "ORDER BY window_slot ASC");
+      while (slots.Step() == 100) {
+        const int64_t slot = slots.ColumnInt(0);
+        if (slot > 0) saved_slots.push_back(slot);
+      }
+    }
+    for (int64_t slot : saved_slots) {
+      if (windows->CreateMainWindow(start_url, false, true, slot)) {
+        ++restored_windows;
+      }
+    }
+  }
+  if (restored_windows == 0) {
+    windows->CreateMainWindow(start_url, false, restore);
+  }
 
   // Test/QA hook: ODRYSS_TEST_CRASH=<access-violation|terminate|abort|
   // throw> deliberately crashes this process once the window is up

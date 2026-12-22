@@ -80,6 +80,8 @@ bool AppContext::Create() {
                                                   ctx->settings_.get());
   ctx->extensions_ = std::make_unique<ExtensionManager>(ctx->db_.get(),
                                                         ctx->settings_.get());
+  // Populate --load-extension before CefInitialize invokes the app callback.
+  ctx->extensions_->ScanAndLoad();
   // Update service: needs settings (channel/auto flags) and the event sink.
   // Created after settings_, destroyed before it (see Destroy).
   ctx->updates_ = std::make_unique<update::UpdateService>(ctx->settings_.get(),

@@ -114,6 +114,7 @@ class TabManager {
     CefRefPtr<CefBrowserView> view;
     CefRefPtr<CefBrowser> browser;
     bool closing_for_sleep = false;
+    bool wake_after_sleep = false;
   };
 
   Slot* FindSlot(int64_t tab_id);

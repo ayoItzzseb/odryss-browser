@@ -54,7 +54,8 @@ bool SignalService::Start() {
 
   auto process = std::make_unique<SignalRpcProcess>();
   if (!process->Start(executable, data_dir_,
-                      [this](const std::string& line) { OnLine(line); })) {
+                      [this](const std::string& line) { OnLine(line); },
+                      [this] { OnProcessExit(); })) {
     return false;
   }
   process_ = std::move(process);
@@ -71,8 +72,12 @@ void SignalService::Stop() {
     messages_.clear();
   }
   if (process) process->Stop();
-  // Deliberately don't synthesize failures during application shutdown. The
-  // callbacks belong to bridge requests that are being torn down with CEF.
+  for (auto& entry : pending) {
+    try {
+      entry.second(false, "{\"error\":\"signal-cli process stopped\"}");
+    } catch (...) {
+    }
+  }
 }
 
 bool SignalService::running() const {
@@ -84,7 +89,9 @@ bool SignalService::available() const {
   if (settings_) {
     const std::string configured =
         settings_->GetString(SettingsService::kSignalCliPath, "");
-    if (!configured.empty()) return true;
+    if (!configured.empty()) {
+      return SignalRpcProcess::IsExecutablePath(configured);
+    }
   }
   return !SignalRpcProcess::FindSignalCliExecutable().empty();
 }
@@ -145,6 +152,21 @@ void SignalService::OnLine(const std::string& line) {
   }
   const auto result = message->Get("result");
   callback(true, result ? result->Serialize() : "null");
+}
+
+void SignalService::OnProcessExit() {
+  std::map<int64_t, Reply> pending;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    pending.swap(pending_);
+    messages_.clear();
+  }
+  for (auto& entry : pending) {
+    try {
+      entry.second(false, "{\"error\":\"signal-cli process exited\"}");
+    } catch (...) {
+    }
+  }
 }
 
 void SignalService::OnReceive(const json::ValuePtr& params) {

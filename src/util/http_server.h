@@ -38,9 +38,9 @@ class HttpServer {
 
  private:
   void AcceptLoop();
-  void HandleConnection(int client_fd);
+  void HandleConnection(std::uintptr_t client_fd);
 
-  int listen_fd_ = -1;
+  std::uintptr_t listen_fd_ = static_cast<std::uintptr_t>(-1);
   std::atomic<bool> running_{false};
   std::thread accept_thread_;
   std::string ui_dir_;

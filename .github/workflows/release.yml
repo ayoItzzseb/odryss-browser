@@ -55,6 +55,20 @@ jobs:
         with:
           ref: ${{ inputs.source_ref || github.ref }}
 
+      - name: Set up Node.js for UI regression tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run UI regression tests
+        shell: pwsh
+        working-directory: tests/ui
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed (exit $LASTEXITCODE)" }
+          npm test
+          if ($LASTEXITCODE -ne 0) { throw "UI regression tests failed (exit $LASTEXITCODE)" }
+
       - name: Derive version/tag
         id: meta
         shell: pwsh
@@ -71,8 +85,10 @@ jobs:
           }
           $version = $tag.Substring(1)
           $beta = ($tag -like "*-beta.*")
+          $fileVersion = (($version -split '-')[0]) + ".0"
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
+          "fileVersion=$fileVersion" >> $env:GITHUB_OUTPUT
           "channel=$(if ($beta) { 'beta' } else { 'stable' })" >> $env:GITHUB_OUTPUT
           "prerelease=$(if ($beta) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
           "zip=odryss-windows-x64-$tag.zip" >> $env:GITHUB_OUTPUT
@@ -98,7 +114,9 @@ jobs:
 
       - name: Build (Release, x64)
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Config Release
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Config Release -Version $env:VERSION
 
       - name: Run unit tests
         shell: powershell
@@ -110,7 +128,9 @@ jobs:
 
       - name: Package
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Config Release -Out dist\package
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package.ps1 -Config Release -Out dist\package -Version $env:VERSION
 
       - name: Find or install Inno Setup
         shell: pwsh
@@ -134,8 +154,9 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.meta.outputs.version }}
+          FILE_VERSION: ${{ steps.meta.outputs.fileVersion }}
         run: |
-          & $env:ISCC_PATH "/DAppVersion=$env:VERSION" "installer\ODRYSS.iss"
+          & $env:ISCC_PATH "/DAppVersion=$env:VERSION" "/DAppVersionInfo=$env:FILE_VERSION" "installer\ODRYSS.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed (exit $LASTEXITCODE)" }
           $installer = "dist\ODRYSS-Setup-$env:VERSION.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer output missing: $installer" }
@@ -145,7 +166,7 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ steps.meta.outputs.version }}
-        run: ./scripts/test-updater.ps1 -InstallerPath "dist/ODRYSS-Setup-$env:VERSION.exe"
+        run: ./scripts/test-updater.ps1 -InstallerPath "dist/ODRYSS-Setup-$env:VERSION.exe" -CurrentVersion $env:VERSION
 
       - name: Create update zip + checksums + manifest
         shell: powershell
@@ -173,6 +194,24 @@ jobs:
           [System.IO.File]::WriteAllBytes("dist\signing.key",
               [Convert]::FromBase64String($env:ODRYSS_SIGNING_KEY_B64))
 
+          # Fail before producing release assets if the private signing key
+          # does not match the public key trusted by installed clients.
+          $pinnedSource = Get-Content -LiteralPath "src\update\update_key.cpp" -Raw
+          $pinnedMatch = [Regex]::Match($pinnedSource, '(?s)kPublicKeyHex\s*=\s*"([0-9a-fA-F]{64})"')
+          if (-not $pinnedMatch.Success) { throw "Could not read the client-pinned update key." }
+          $pinnedKeyPath = "dist\client-pinned.pub"
+          [System.IO.File]::WriteAllText($pinnedKeyPath,
+            "public-hex: $($pinnedMatch.Groups[1].Value)`n",
+            (New-Object System.Text.UTF8Encoding($false)))
+          [System.IO.File]::WriteAllText("dist\key-check.txt", "ODRYSS release signing key check`n",
+            (New-Object System.Text.UTF8Encoding($false)))
+          $signer = "build\tools\Release\odryss_sign.exe"
+          & $signer sign "dist\signing.key" "dist\key-check.txt" "dist\key-check.sig"
+          if ($LASTEXITCODE -ne 0) { throw "Could not sign key-match check." }
+          & $signer verify $pinnedKeyPath "dist\key-check.txt" "dist\key-check.sig"
+          if ($LASTEXITCODE -ne 0) { throw "ODRYSS_SIGNING_KEY does not match the public key pinned in the client." }
+          Remove-Item "dist\client-pinned.pub", "dist\key-check.txt", "dist\key-check.sig" -Force
+
           # Package layout sanity before zipping.
           foreach ($f in @("odryss.exe", "libcef.dll", "resources.pak",
                            "ui\start\index.html", "apply_update.ps1",
@@ -189,20 +228,25 @@ jobs:
           # produces the app files directly).
           Compress-Archive -Path "$pkgDir\*" -DestinationPath "dist\$zipName" -Force
 
-          # checksums.txt covers both the updater ZIP and the user-facing installer.
+          # Include the uploaded asset name for current clients and the local
+          # staging name expected by already-published v0.9.13/v0.9.14 clients.
+          # checksums.txt also covers the user-facing installer.
           $zipHash = (Get-FileHash -Path "dist\$zipName" -Algorithm SHA256).Hash.ToLowerInvariant()
           $installerHash = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          $lines = @("$zipHash  $zipName", "$installerHash  $installerName")
+          $legacyStageZipName = "odryss-$version.zip"
+          $lines = @("$zipHash  $zipName", "$zipHash  $legacyStageZipName",
+            "$installerHash  $installerName")
           [System.IO.File]::WriteAllLines("dist\checksums.txt", $lines,
               (New-Object System.Text.UTF8Encoding($false)))
 
           # Use the tagged version's release-notes section. Read as UTF-8 so
           # non-ASCII punctuation is preserved in the signed manifest.
           $releaseNotes = Get-Content -LiteralPath "docs\RELEASE-NOTES.md" -Raw -Encoding UTF8
-          $pattern = "(?ms)^## v$([Regex]::Escape($version))(?:\s|$).*?(?=^## v|\z)"
+          $notesVersion = ($version -split '-')[0]
+          $pattern = "(?ms)^## v$([Regex]::Escape($notesVersion))(?:\s|$).*?(?=^## v|\z)"
           $notesMatch = [Regex]::Match($releaseNotes, $pattern)
           if (-not $notesMatch.Success) {
-            throw "No v$version section found in docs\RELEASE-NOTES.md"
+            throw "No v$notesVersion release-notes section found in docs\RELEASE-NOTES.md"
           }
           $notes = $notesMatch.Value.Trim()
           [System.IO.File]::WriteAllText("dist\notes.txt", $notes + [Environment]::NewLine,

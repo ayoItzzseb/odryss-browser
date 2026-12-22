@@ -2,7 +2,7 @@
 
 ODRYSS now includes a Telegram side panel and an internal Signal page. Telegram loads Telegram's hosted web client in a separate CEF request context. Signal uses the unofficial `signal-cli` project as a child process over JSON-RPC standard input and output. ODRYSS does not bundle `signal-cli`, and it has no official Signal web client.
 
-These integrations are implemented in source but have not completed CEF runtime validation on Windows or Linux. The repository checkout in the implementation environment did not include `third_party/cef`, and no `signal-cli` executable was available. Do not publish the existing v0.9.12 draft as containing release-validated integrations.
+The messaging features shipped in v0.9.13. This document is their implementation and manual-validation reference, not evidence that every supported OS, CEF build, Telegram account, or linked Signal account has been exercised. Check the current release notes and test-results record for release-specific validation; the old v0.9.12 draft warning no longer applies.
 
 ## Telegram side panel
 

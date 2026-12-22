@@ -3,7 +3,8 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Config = "Release",
-    [string]$Out = ""
+    [string]$Out = "",
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -59,13 +60,18 @@ Copy-Item (Join-Path $root "docs\AUTO_UPDATER.md") $Out -Force -ErrorAction Sile
 # apply_update.ps1 (detached) to swap in a downloaded update after the
 # browser exits - a package without it cannot self-update later.
 Copy-Item (Join-Path $root "scripts\apply_update.ps1") $Out -Force
-$version = "0.0.0"
-foreach ($line in (Get-Content (Join-Path $root "CMakeLists.txt"))) {
-    if ($line -match 'ODRYSS_VERSION\s+"([0-9]+\.[0-9]+\.[0-9]+)"') {
-        $version = $matches[1]
+if (-not $Version) {
+    $Version = "0.0.0"
+    foreach ($line in (Get-Content (Join-Path $root "CMakeLists.txt"))) {
+        if ($line -match 'ODRYSS_VERSION\s+"([0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[0-9]+)?)"') {
+            $Version = $matches[1]
+        }
     }
 }
-Set-Content -Path (Join-Path $Out "version.txt") -Value $version -Encoding ASCII
+if ($Version -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') {
+    throw "Unsupported ODRYSS version '$Version' (expected X.Y.Z or X.Y.Z-beta.N)."
+}
+Set-Content -Path (Join-Path $Out "version.txt") -Value $Version -Encoding ASCII
 
 # Visual C++ runtime DLLs when dynamically linked tooling requires them
 # (CEF builds use /MT, so usually nothing extra is needed).

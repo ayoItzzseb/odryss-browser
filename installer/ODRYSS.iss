@@ -3,6 +3,9 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
+#ifndef AppVersionInfo
+  #define AppVersionInfo "0.0.0.0"
+#endif
 
 [Setup]
 AppId={{A31551C8-3AB1-4DA4-8F7E-EF5C0D6F3C21}
@@ -25,7 +28,7 @@ UninstallDisplayName=ODRYSS {#AppVersion}
 UninstallDisplayIcon={app}\odryss.exe
 OutputDir=..\dist
 OutputBaseFilename=ODRYSS-Setup-{#AppVersion}
-VersionInfoVersion={#AppVersion}.0
+VersionInfoVersion={#AppVersionInfo}
 VersionInfoCompany=ODRYSS
 VersionInfoDescription=ODRYSS Web Browser Installer
 VersionInfoProductName=ODRYSS

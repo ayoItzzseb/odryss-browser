@@ -5,6 +5,7 @@
 #ifndef ODRYSS_CEF_CLIENT_HANDLER_H_
 #define ODRYSS_CEF_CLIENT_HANDLER_H_
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <string>
@@ -193,7 +194,14 @@ class ClientHandler : public CefClient,
   std::map<uint32_t, PendingPrompt>& pending_prompts() {
     return pending_prompts_;
   }
-  uint32_t NextPromptId() { return next_prompt_id_++; }
+  uint32_t NextPromptId() {
+    static std::atomic<uint32_t> next_prompt_id{1};
+    uint32_t id = 0;
+    while (id == 0) {
+      id = next_prompt_id.fetch_add(1, std::memory_order_relaxed);
+    }
+    return id;
+  }
 
  private:
   /// Returns true only when the key was a browser shortcut that was handled
@@ -212,7 +220,6 @@ class ClientHandler : public CefClient,
   CefRefPtr<CefMessageRouterBrowserSide> router_;
   std::map<uint32_t, PendingMedia> pending_media_;
   std::map<uint32_t, PendingPrompt> pending_prompts_;
-  uint32_t next_prompt_id_ = 1;
   std::string last_page_url_;
   std::vector<CefString> last_favicon_candidates_;
   bool browser_valid_ = false;

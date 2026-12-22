@@ -25,7 +25,7 @@ project(odryss LANGUAGES C CXX)
 # variable is honored for every target created in this scope.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-set(ODRYSS_VERSION "0.9.14" CACHE STRING "ODRYSS application version")
+set(ODRYSS_VERSION "0.9.15" CACHE STRING "ODRYSS application version")
 option(ODRYSS_ENABLE_SANDBOX "Link the CEF sandbox on Windows (strongly recommended)" ON)
 option(ODRYSS_BUILD_TESTS "Build unit tests" ON)
 
@@ -255,6 +255,7 @@ if(ODRYSS_BUILD_TESTS)
     tests/unit/test_url_utils.cpp
     tests/unit/test_telegram_policy.cpp
     tests/unit/test_signal_rpc_process.cpp
+    tests/unit/test_http_server.cpp
     tests/unit/test_search_engines.cpp
     tests/unit/test_filter_rules.cpp
     tests/unit/test_bookmarks.cpp

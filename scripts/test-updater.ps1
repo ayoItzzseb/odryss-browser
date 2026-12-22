@@ -36,7 +36,8 @@ param(
     [switch]$SkipApply,
     [switch]$Keep,
     [string]$WorkDir = "",
-    [string]$InstallerPath = ""
+    [string]$InstallerPath = "",
+    [string]$CurrentVersion = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -147,11 +148,15 @@ if (-not $WorkDir) {
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 $WorkDir = (Resolve-Path -LiteralPath $WorkDir).Path
 
-$currentVersion = "0.0.0"
-foreach ($line in (Get-Content -LiteralPath (Join-Path $root "CMakeLists.txt"))) {
-    if ($line -match 'ODRYSS_VERSION\s+"([0-9]+\.[0-9]+\.[0-9]+)"') { $currentVersion = $matches[1]; break }
+if (-not $CurrentVersion) {
+    $CurrentVersion = "0.0.0"
+    foreach ($line in (Get-Content -LiteralPath (Join-Path $root "CMakeLists.txt"))) {
+        if ($line -match 'ODRYSS_VERSION\s+"([0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[0-9]+)?)"') { $CurrentVersion = $matches[1]; break }
+    }
 }
-$vparts = $currentVersion.Split('.')
+$currentVersion = $CurrentVersion
+$versionCore = ($CurrentVersion -split '-')[0]
+$vparts = $versionCore.Split('.')
 $newVersion = "{0}.{1}.{2}" -f $vparts[0], $vparts[1], ([int]$vparts[2] + 1)
 $tag = "v$newVersion"
 $zipName = "odryss-windows-x64-$tag.zip"
@@ -266,8 +271,13 @@ try {
     Check ($v2.Code -ne 0) "odryss_sign verify rejects the wrong public key"
 
     # checksums.txt + feed.
+    $legacyStageZipName = "odryss-$newVersion.zip"
+    $checksumLines = @(
+        ("{0}  {1}" -f $zipSha, $zipName),
+        ("{0}  {1}" -f $zipSha, $legacyStageZipName)
+    )
     Set-Content -LiteralPath (Join-Path $stage "checksums.txt") `
-        -Value ("{0}  {1}" -f $zipSha, $zipName) -Encoding ASCII
+        -Value $checksumLines -Encoding ASCII
     $assetNames = @($zipName, "update-manifest.json", "update-manifest.json.sig", "checksums.txt")
     $assets = @()
     foreach ($n in $assetNames) {
@@ -310,6 +320,28 @@ try {
     Check ($r.Code -eq 0 -and $res -and $res.ok -and $res.version -eq $newVersion) `
         "signed release accepted, package downloaded and hash-verified" `
         ("(exit $($r.Code): " + $r.Output.Trim() + ")")
+
+    # A matching digest attached to another asset name must not satisfy the
+    # checksum check for the signed package URL.
+    $checksumsPath = Join-Path $stage "checksums.txt"
+    $originalChecksums = [System.IO.File]::ReadAllText($checksumsPath)
+    [System.IO.File]::WriteAllText($checksumsPath,
+        ("{0}  unrelated-package.zip`n" -f $zipSha), [System.Text.Encoding]::ASCII)
+    $r = Invoke-Native $probe @("--check", "--channel", "stable", "--app-version", $currentVersion, "--stage-dir", $stage)
+    $res = Read-ResultJson $r.Output
+    Check ($r.Code -ne 0 -and $res -and (-not $res.ok) -and ($res.error -match 'checksums')) `
+        "package rejected when the correct SHA-256 is listed under another filename" ("(error: " + $res.error + ")")
+    [System.IO.File]::WriteAllText($checksumsPath, $originalChecksums, [System.Text.Encoding]::ASCII)
+
+    # A valid manifest hash is not enough: checksums.txt must independently
+    # contain the matching package entry as well.
+    [System.IO.File]::WriteAllText($checksumsPath,
+        (("0" * 64) + "  " + $zipName + "`n"), [System.Text.Encoding]::ASCII)
+    $r = Invoke-Native $probe @("--check", "--channel", "stable", "--app-version", $currentVersion, "--stage-dir", $stage)
+    $res = Read-ResultJson $r.Output
+    Check ($r.Code -ne 0 -and $res -and (-not $res.ok) -and ($res.error -match 'checksum')) `
+        "package rejected when checksums.txt contains the wrong SHA-256" ("(error: " + $res.error + ")")
+    [System.IO.File]::WriteAllText($checksumsPath, $originalChecksums, [System.Text.Encoding]::ASCII)
 
     # 4b. Tampered manifest bytes -> signature must reject before parsing.
     $originalManifest = [System.IO.File]::ReadAllBytes($manifestOut)

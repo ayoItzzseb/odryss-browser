@@ -33,10 +33,14 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Config = "Release",
+    [string]$Version = "",
     [switch]$Clean
 )
 
 $ErrorActionPreference = "Stop"
+if ($Version -and $Version -notmatch '^\d+\.\d+\.\d+(-beta\.\d+)?$') {
+    throw "Unsupported ODRYSS version '$Version' (expected X.Y.Z or X.Y.Z-beta.N)."
+}
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $buildDir = Join-Path $repo "build"
@@ -170,14 +174,27 @@ if (Test-Path (Join-Path $buildDir "CMakeCache.txt")) {
 
 if (-not (Test-Path (Join-Path $buildDir "CMakeCache.txt"))) {
     Write-OdryssInfo "Configuring ($Config, x64, generator: $generator) - full output goes to build\cmake-configure.log"
-    $r = Invoke-OdryssCmakeStep -LogPath (Join-Path $buildDir "cmake-configure.log") -CmakeArgs @(
-        "-S", $repo, "-B", $buildDir, "-G", $generator, "-A", "x64", "-DODRYSS_ENABLE_SANDBOX=ON"
+    $cmakeArgs = @(
+        "-S", $repo, "-B", $buildDir, "-G", $generator, "-A", "x64",
+        "-DODRYSS_ENABLE_SANDBOX=ON"
     )
+    if ($Version) { $cmakeArgs += "-DODRYSS_VERSION=$Version" }
+    $r = Invoke-OdryssCmakeStep -LogPath (Join-Path $buildDir "cmake-configure.log") -CmakeArgs $cmakeArgs
     if ($r.Exit -ne 0) {
         Show-OdryssCmakeFailure -Title "Configure failed (cmake exit $($r.Exit))" -Result $r
         exit 1
     }
     Write-OdryssOk "Configure done."
+} elseif ($Version) {
+    # Release builds may reuse a cached tree; still force its embedded updater
+    # version to agree with the tag before compiling.
+    $r = Invoke-OdryssCmakeStep -LogPath (Join-Path $buildDir "cmake-configure.log") -CmakeArgs @(
+        "-S", $repo, "-B", $buildDir, "-DODRYSS_VERSION=$Version"
+    )
+    if ($r.Exit -ne 0) {
+        Show-OdryssCmakeFailure -Title "Version reconfigure failed (cmake exit $($r.Exit))" -Result $r
+        exit 1
+    }
 }
 
 # --- Compile -----------------------------------------------------------------

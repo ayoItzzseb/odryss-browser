@@ -167,12 +167,14 @@ bool IsExecutableFile(const std::string& path) {
 }  // namespace
 
 struct SignalRpcProcess::State {
-  explicit State(LineCallback callback) : line_callback(std::move(callback)) {}
+  State(LineCallback callback, ExitCallback on_exit)
+      : line_callback(std::move(callback)), exit_callback(std::move(on_exit)) {}
 
   std::atomic<bool> is_running{false};
   std::atomic<bool> stopping{false};
   std::mutex write_mutex;
   LineCallback line_callback;
+  ExitCallback exit_callback;
 #if defined(_WIN32)
   HANDLE stdin_write = INVALID_HANDLE_VALUE;
   HANDLE stdout_read = INVALID_HANDLE_VALUE;
@@ -190,7 +192,8 @@ SignalRpcProcess::~SignalRpcProcess() { Stop(); }
 
 bool SignalRpcProcess::Start(const std::string& executable,
                              const std::string& data_dir,
-                             LineCallback line_callback) {
+                             LineCallback line_callback,
+                             ExitCallback exit_callback) {
   Stop();
   if (executable.empty() || !line_callback ||
       executable.find('\0') != std::string::npos ||
@@ -278,7 +281,8 @@ bool SignalRpcProcess::Start(const std::string& executable,
   }
   CloseHandle(process_info.hThread);
 
-  auto state = std::make_shared<State>(std::move(line_callback));
+  auto state = std::make_shared<State>(std::move(line_callback),
+                                       std::move(exit_callback));
   state->stdin_write = parent_stdin_write;
   state->stdout_read = parent_stdout_read;
   state->process = process_info.hProcess;
@@ -375,7 +379,8 @@ bool SignalRpcProcess::Start(const std::string& executable,
     return false;
   }
 
-  auto state = std::make_shared<State>(std::move(line_callback));
+  auto state = std::make_shared<State>(std::move(line_callback),
+                                       std::move(exit_callback));
   state->stdin_write = child_stdin[1];
   state->stdout_read = child_stdout[0];
   state->process = child;
@@ -594,6 +599,13 @@ void SignalRpcProcess::ReaderLoop(const std::shared_ptr<State>& state) {
   }
 #endif
   state->is_running.store(false, std::memory_order_release);
+  if (state->exit_callback) {
+    try {
+      state->exit_callback();
+    } catch (...) {
+      // Consumer shutdown handling must not terminate the process reader.
+    }
+  }
 }
 
 std::string SignalRpcProcess::FindSignalCliExecutable() {
@@ -654,5 +666,16 @@ std::string SignalRpcProcess::FindSignalCliExecutable() {
     if (IsExecutableFile(candidate)) return candidate;
   }
   return std::string();
+#endif
+}
+
+bool SignalRpcProcess::IsExecutablePath(const std::string& path) {
+  if (path.empty() || path.find('\0') != std::string::npos) return false;
+#if defined(_WIN32)
+  const std::wstring wide_path = Utf8ToWide(path);
+  return !wide_path.empty() && IsSignalCliExe(wide_path) &&
+         IsRegularFile(wide_path);
+#else
+  return IsExecutableFile(path);
 #endif
 }

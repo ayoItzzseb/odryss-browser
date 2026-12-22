@@ -147,6 +147,8 @@ void TabManager::CloseTab(int64_t tab_id, bool force) {
 
   bool was_active = (tab_id == active_id_);
   slot->tab->state = TabState::kClosing;
+  slot->closing_for_sleep = false;
+  slot->wake_after_sleep = false;
 
   if (slot->browser) {
     // OnTabBrowserClosed finishes removal once CEF confirms.
@@ -208,14 +210,14 @@ int64_t TabManager::AutoSleepTimeoutMs() const {
 
 bool TabManager::SleepTab(int64_t tab_id) {
   Slot* slot = FindSlot(tab_id);
-  if (!slot || slot->tab->SleepProtected()) return false;
+  if (!slot || slot->tab->SleepProtected() ||
+      slot->tab->state == TabState::kClosing ||
+      slot->tab->state == TabState::kSleeping) return false;
   // Retain URL/title; drop the browser. State changes when CEF confirms close.
   slot->tab->state = TabState::kSleeping;
+  slot->closing_for_sleep = true;
   if (slot->browser) {
     slot->browser->GetHost()->CloseBrowser(true);
-  } else {
-    // No browser yet (still loading creation); mark and let later events fix.
-    slot->tab->state = TabState::kSleeping;
   }
   if (event_fn_) {
     event_fn_("tabs.slept", "{\"id\":" + std::to_string(tab_id) + "}");
@@ -228,10 +230,18 @@ bool TabManager::SleepTab(int64_t tab_id) {
 bool TabManager::WakeTab(int64_t tab_id) {
   Slot* slot = FindSlot(tab_id);
   if (!slot || slot->tab->state != TabState::kSleeping) return false;
+  if (slot->closing_for_sleep) {
+    slot->wake_after_sleep = true;
+    return true;
+  }
+  if (!view_factory_) return false;
   std::string url = slot->tab->url;
   slot->tab->state = TabState::kNormal;
-  if (!view_factory_) return false;
   slot->view = view_factory_(slot->tab.get(), url, request_context_);
+  if (!slot->view) {
+    slot->tab->state = TabState::kSleeping;
+    return false;
+  }
   BroadcastTabList();
   return slot->view != nullptr;
 }
@@ -311,14 +321,35 @@ void TabManager::OnTabBrowserReady(int64_t tab_id,
                                    CefRefPtr<CefBrowserView> view,
                                    CefRefPtr<CefBrowser> browser) {
   Slot* slot = FindSlot(tab_id);
-  if (!slot) return;
+  if (!slot) {
+    if (browser) browser->GetHost()->CloseBrowser(true);
+    return;
+  }
   slot->view = view;
   slot->browser = browser;
+  if (slot->closing_for_sleep && browser) {
+    browser->GetHost()->CloseBrowser(true);
+  }
 }
 
 void TabManager::OnTabBrowserClosed(int64_t tab_id) {
   auto it = std::find_if(slots_.begin(), slots_.end(),
                          [tab_id](const Slot& s) { return s.id == tab_id; });
+  if (it != slots_.end() && it->closing_for_sleep) {
+    const bool wake_after_sleep = it->wake_after_sleep;
+    it->browser = nullptr;
+    it->view = nullptr;
+    it->closing_for_sleep = false;
+    it->wake_after_sleep = false;
+    it->tab->state = wake_after_sleep ? TabState::kNormal : TabState::kSleeping;
+    if (wake_after_sleep && view_factory_) {
+      it->view = view_factory_(it->tab.get(), it->tab->url, request_context_);
+      if (!it->view) it->tab->state = TabState::kSleeping;
+    }
+    BroadcastTabList();
+    PersistSession();
+    return;
+  }
   bool was_active = tab_id == active_id_;
   int removed_index = static_cast<int>(it - slots_.begin());
   if (it != slots_.end()) {
@@ -443,21 +474,34 @@ int TabManager::RestoreSession(bool restore_enabled) {
   if (!restore_enabled || !AppContext::TryInstance()) return 0;
   Database* db = AppContext::instance().db();
   if (!db) return 0;
-  auto stmt = db->Prepare(
-      "SELECT url, title, pinned, active FROM session_tabs "
-      "WHERE window_slot=? ORDER BY position ASC");
-  stmt.Bind(1, window_slot_);
+  struct SavedTab {
+    std::string url;
+    std::string title;
+    bool pinned = false;
+    bool active = false;
+  };
+  std::vector<SavedTab> saved_tabs;
+  {
+    auto stmt = db->Prepare(
+        "SELECT url, title, pinned, active FROM session_tabs "
+        "WHERE window_slot=? ORDER BY position ASC");
+    stmt.Bind(1, window_slot_);
+    while (stmt.Step() == 100) {
+      SavedTab saved;
+      saved.url = stmt.ColumnText(0);
+      saved.title = stmt.ColumnText(1);
+      saved.pinned = stmt.ColumnInt(2) != 0;
+      saved.active = stmt.ColumnInt(3) != 0;
+      if (!saved.url.empty()) saved_tabs.push_back(std::move(saved));
+    }
+  }
   int restored = 0;
   int64_t active_tab_id = 0;
-  while (stmt.Step() == 100) {
-    std::string url = stmt.ColumnText(0);
-    if (url.empty()) continue;
-    bool pinned = stmt.ColumnInt(2) != 0;
-    bool was_active = stmt.ColumnInt(3) != 0;
-    Tab* tab = CreateTab(url, true, pinned, stmt.ColumnText(1));
+  for (const SavedTab& saved : saved_tabs) {
+    Tab* tab = CreateTab(saved.url, true, saved.pinned, saved.title);
     if (tab) {
       ++restored;
-      if (was_active) active_tab_id = tab->id;
+      if (saved.active) active_tab_id = tab->id;
     }
   }
   if (active_tab_id > 0) {

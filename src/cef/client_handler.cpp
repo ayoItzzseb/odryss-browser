@@ -221,7 +221,7 @@ void ClientHandler::OnLoadEnd(CefRefPtr<CefBrowser> browser,
     std::string title;
     Tab* tab = owner_window_->tabs()->Find(tab_id_);
     if (tab) title = tab->title;
-    if (AppContext::TryInstance()) {
+    if (!owner_window_->is_private() && AppContext::TryInstance()) {
       AppContext::instance().history()->AddVisit(url, title);
     }
     // Per-site zoom is applied on every completed main-frame load so a saved
@@ -291,7 +291,9 @@ void ClientHandler::OnTitleChange(CefRefPtr<CefBrowser> browser,
 void ClientHandler::OnFaviconURLChange(CefRefPtr<CefBrowser> browser,
                                        const std::vector<CefString>& icon_urls) {
   if (role_ != Role::kContent || !owner_window_) return;
-  RecordFavicon(browser, last_page_url_, icon_urls);
+  if (!owner_window_->is_private()) {
+    RecordFavicon(browser, last_page_url_, icon_urls);
+  }
   if (!icon_urls.empty()) {
     owner_window_->tabs()->OnTabFavicon(tab_id_, icon_urls.back().ToString());
   }
@@ -694,6 +696,9 @@ bool ClientHandler::OnBeforeDownload(
   if (role_ == Role::kTelegram) {
     // Keep Telegram transfers out of the global download database and events.
     callback->Continue(suggested_name, true);
+  } else if (owner_window_ && owner_window_->is_private()) {
+    // Keep the file download available without recording private activity.
+    callback->Continue(suggested_name, true);
   } else if (AppContext::TryInstance()) {
     AppContext::instance().downloads()->OnBeforeDownload(download_item,
                                                          suggested_name,
@@ -713,6 +718,8 @@ void ClientHandler::OnDownloadUpdated(
         AppContext::TryInstance()) {
       AppContext::instance().events().Notify("telegram.downloadComplete", "{}");
     }
+  } else if (owner_window_ && owner_window_->is_private()) {
+    return;  // Private downloads are deliberately absent from global records.
   } else if (AppContext::TryInstance()) {
     AppContext::instance().downloads()->OnDownloadUpdated(download_item,
                                                           callback);

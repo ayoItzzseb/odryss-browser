@@ -26,8 +26,10 @@ WindowManager::~WindowManager() = default;
 
 MainWindow* WindowManager::CreateMainWindow(const std::string& start_url,
                                             bool is_private,
-                                            bool restore_session) {
-  int64_t slot = next_slot_++;
+                                            bool restore_session,
+                                            int64_t restore_slot) {
+  int64_t slot = restore_slot > 0 ? restore_slot : next_slot_++;
+  if (slot >= next_slot_) next_slot_ = slot + 1;
   auto window = CefRefPtr<MainWindow>(new MainWindow(slot, is_private));
   MainWindow* raw = window.get();
   windows_.push_back(window);

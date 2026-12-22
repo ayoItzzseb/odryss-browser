@@ -19,10 +19,11 @@ loop you can repeat for every release.
    the repository you publish releases to. An override for testing exists:
    set the environment variable `ODRYSS_UPDATE_REPO=owner/name`.
 
-3. **Enable GitHub Actions.** In the repository: Settings → Actions →
-   General → *Allow all actions* (the workflow needs `contents: write`,
-   which it declares itself — nothing else to configure). The workflow file
-   is `.github/workflows/release.yml`.
+3. **Enable GitHub Actions.** Ensure Actions are enabled and the repository's
+   policy allows the checkout, cache, setup-node, and release tools used by
+   `.github/workflows/release.yml`. The workflow declares `contents: write`
+   for draft creation; do not enable unrelated actions just to make this
+   workflow run.
 
 4. **Add the update signing key as a repository secret.** Releases are
    rejected by every ODRYSS build unless `update-manifest.json` carries a
@@ -54,7 +55,7 @@ loop you can repeat for every release.
 
 ## Publishing a release (the repeatable part)
 
-### 1. Update the version in three places
+### 1. Update the version and notes
 
 | File | Value |
 | --- | --- |
@@ -62,7 +63,9 @@ loop you can repeat for every release.
 | `resources/win/odryss.rc` | `VER_FILEVERSION X,Y,Z,0` + the two `*_STR` strings |
 | `docs/RELEASE-NOTES.md` | add the version's notes (they become the release notes) |
 
-Commit your changes.
+The release workflow passes the tag version to the build and package scripts,
+so beta tags embed the same prerelease version as the package. The installer
+receives a separate numeric four-part Windows file version. Commit your changes.
 
 ### 2. Tag and push the tag
 
@@ -77,9 +80,12 @@ workflow. Pushing an ordinary commit (no tag) never creates a release.
 
 ### 3. Review and publish the draft
 
-The workflow builds ODRYSS on a clean Windows runner, runs the unit tests,
-packages the portable build, compiles a per-user Inno Setup installer, computes
-checksums and signs the update manifest. It creates a **draft release** with
+The workflow builds ODRYSS on a clean Windows runner, runs the UI and native
+unit tests, verifies that the signing secret matches the public key pinned in
+the client, installs the per-user Inno Setup installer in isolation, and runs
+the updater E2E checks (including checksum rejection). It then packages the
+portable build, compiles the installer, computes checksums, signs the update
+manifest, and creates a **draft release** with
 five assets:
 
 ```
@@ -122,11 +128,11 @@ the same code as a final version (e.g. `v1.1.0`).
 
 - [ ] version bumped in `CMakeLists.txt`, `resources/win/odryss.rc` and
       `docs/RELEASE-NOTES.md`
-- [ ] `odryss_tests.exe` passes (71/71 for v0.9.14)
+- [ ] UI regression tests and `odryss_tests.exe` pass in CI
 - [ ] release workflow's `scripts\test-updater.ps1 -InstallerPath <Setup.exe>`
       passes, including update, relaunch, and health check
 - [ ] optionally: `scripts\test-crash.ps1` passes
-- [ ] `ODRYSS_SIGNING_KEY` secret matches the pinned key in `update_key.cpp`
+- [ ] Release workflow confirms `ODRYSS_SIGNING_KEY` matches the pinned key
 - [ ] tag pushed → draft has all five assets, including the installer and
       `update-manifest.json.sig`
 - [ ] draft reviewed, then **Publish release**

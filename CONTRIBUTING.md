@@ -10,7 +10,8 @@ project; the rules below keep the codebase consistent and auditable.
    boundaries (bridge, request handling, file access) must state its trust
    assumptions in a comment and in `docs/SECURITY.md`.
 2. **No secrets, ever.** Do not commit API keys, tokens, credentials, or
-   personal data. CI runs secret pattern scans; violations revert.
+   personal data. Do not rely on CI to detect secrets; inspect changes before
+   pushing.
 3. **Real implementations only.** No mock buttons, no fake statistics, no
    placeholder settings. If a feature cannot be finished, document the gap
    in `docs/LIMITATIONS.md` instead of shipping a stub that pretends.
@@ -21,7 +22,7 @@ project; the rules below keep the codebase consistent and auditable.
 
 ```powershell
 scripts\build.ps1 -Config Release
-.\build\Release\odryss_tests.exe   # 67 tests must pass
+.\build\Release\odryss_tests.exe   # must complete with zero failures
 ```
 
 Unit tests live in `tests/unit` and are deliberately CEF-free (pure logic:

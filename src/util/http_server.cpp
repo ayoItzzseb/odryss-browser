@@ -1,6 +1,7 @@
 // ODRYSS - Localhost HTTP server implementation.
 #include "util/http_server.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -19,6 +20,7 @@ constexpr SocketFd kInvalidSocket = INVALID_SOCKET;
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 using SocketFd = int;
 constexpr SocketFd kInvalidSocket = -1;
@@ -71,16 +73,32 @@ void CloseSocket(SocketFd fd) {
 #endif
 }
 
+void SetReceiveTimeout(SocketFd fd) {
+#if defined(_WIN32)
+  const DWORD timeout_ms = 500;
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO,
+               reinterpret_cast<const char*>(&timeout_ms), sizeof(timeout_ms));
+#else
+  const timeval timeout{0, 500000};
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+#endif
+}
+
 bool ReadRequest(SocketFd fd, std::string* request_line, std::string* path) {
   std::string data;
   char buf[2048];
+  const auto deadline = std::chrono::steady_clock::now() +
+                        std::chrono::seconds(2);
   // Read until the end of the request head (headers end at CRLFCRLF).
   while (data.find("\r\n\r\n") == std::string::npos && data.size() < 16384) {
+    if (std::chrono::steady_clock::now() >= deadline) return false;
     ssize_t got =
         ::recv(fd, buf, sizeof(buf), 0);
+    if (std::chrono::steady_clock::now() >= deadline) return false;
     if (got <= 0) break;
     data.append(buf, static_cast<size_t>(got));
   }
+  if (data.find("\r\n\r\n") == std::string::npos) return false;
   size_t line_end = data.find("\r\n");
   if (line_end == std::string::npos) return false;
   *request_line = data.substr(0, line_end);
@@ -90,6 +108,51 @@ bool ReadRequest(SocketFd fd, std::string* request_line, std::string* path) {
   if (sp1 == std::string::npos || sp2 == sp1) return false;
   *path = request_line->substr(sp1 + 1, sp2 - sp1 - 1);
   return StartsWith(*request_line, "GET ");
+}
+
+bool DecodePath(const std::string& input, std::string* output) {
+  if (!output || input.empty() || input.front() != '/') return false;
+  output->clear();
+  output->reserve(input.size());
+  auto hex_value = [](char value) -> int {
+    if (value >= '0' && value <= '9') return value - '0';
+    if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+    if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+    return -1;
+  };
+  for (std::size_t i = 0; i < input.size(); ++i) {
+    unsigned char character = static_cast<unsigned char>(input[i]);
+    if (character == '%') {
+      if (i + 2 >= input.size()) return false;
+      const int high = hex_value(input[i + 1]);
+      const int low = hex_value(input[i + 2]);
+      if (high < 0 || low < 0) return false;
+      character = static_cast<unsigned char>((high << 4) | low);
+      i += 2;
+    }
+    if (character == '\\' || character == '\0' || character < 0x20 ||
+        character == 0x7f) {
+      return false;
+    }
+    output->push_back(static_cast<char>(character));
+  }
+  return true;
+}
+
+bool IsConfinedFile(const std::string& root, const std::string& file) {
+  std::error_code error;
+  const auto canonical_root =
+      std::filesystem::canonical(std::filesystem::u8path(root), error);
+  if (error) return false;
+  const auto canonical_file =
+      std::filesystem::canonical(std::filesystem::u8path(file), error);
+  if (error) return false;
+  const auto relative = canonical_file.lexically_relative(canonical_root);
+  if (relative.empty() || relative.is_absolute()) return false;
+  for (const auto& component : relative) {
+    if (component == "..") return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -127,7 +190,7 @@ bool HttpServer::Start(const std::string& ui_dir,
   ::getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len);
   port_ = ntohs(addr.sin_port);
   base_url_ = "http://127.0.0.1:" + std::to_string(port_);
-  listen_fd_ = static_cast<int>(fd);
+  listen_fd_ = static_cast<std::uintptr_t>(fd);
 
   running_ = true;
   accept_thread_ = std::thread(&HttpServer::AcceptLoop, this);
@@ -137,11 +200,17 @@ bool HttpServer::Start(const std::string& ui_dir,
 
 void HttpServer::Stop() {
   if (!running_.exchange(false)) return;
-  CloseSocket(static_cast<SocketFd>(listen_fd_));
-  listen_fd_ = -1;
+  const SocketFd listening = static_cast<SocketFd>(listen_fd_);
+#if defined(_WIN32)
+  ::shutdown(listening, SD_BOTH);
+#else
+  ::shutdown(listening, SHUT_RDWR);
+#endif
+  CloseSocket(listening);
   if (accept_thread_.joinable()) {
     accept_thread_.join();
   }
+  listen_fd_ = static_cast<std::uintptr_t>(kInvalidSocket);
 #if defined(_WIN32)
   WSACleanup();
 #endif
@@ -162,11 +231,13 @@ void HttpServer::AcceptLoop() {
       CloseSocket(client);
       continue;
     }
-    HandleConnection(static_cast<int>(client));
+    SetReceiveTimeout(client);
+    HandleConnection(static_cast<std::uintptr_t>(client));
   }
 }
 
-void HttpServer::HandleConnection(int client) {
+void HttpServer::HandleConnection(std::uintptr_t client_handle) {
+  const SocketFd client = static_cast<SocketFd>(client_handle);
   std::string request_line;
   std::string path;
   if (!ReadRequest(client, &request_line, &path)) {
@@ -177,30 +248,26 @@ void HttpServer::HandleConnection(int client) {
   size_t cut = path.find_first_of("?#");
   if (cut != std::string::npos) path = path.substr(0, cut);
 
-  // Decode %XX escapes (safe subset; the base UI has none).
   std::string decoded;
-  for (size_t i = 0; i < path.size(); ++i) {
-    if (path[i] == '%' && i + 2 < path.size()) {
-      decoded.push_back(
-          static_cast<char>(std::strtol(path.substr(i + 1, 2).c_str(), nullptr, 16)));
-      i += 2;
-    } else {
-      decoded.push_back(path[i]);
-    }
-  }
+  bool ok = DecodePath(path, &decoded);
 
   // Resolve to a whitelisted page.
-  std::string page = decoded.substr(1, decoded.find('/', 1) - 1);
-  std::string rel = decoded.substr(decoded.find('/', 1) + 1);
+  const size_t page_end = decoded.find('/', 1);
+  if (page_end == std::string::npos) ok = false;
+  std::string page = ok ? decoded.substr(1, page_end - 1) : std::string();
+  std::string rel = ok ? decoded.substr(page_end + 1) : std::string();
   std::string body;
   std::string mime;
 
-  bool ok = PageAllowed(page) || page == "shared";
+  ok = ok && (PageAllowed(page) || page == "shared");
   if (ok) {
     std::vector<std::string> parts;
     for (auto& part : Split(rel, '/')) {
       if (part.empty() || part == ".") continue;
-      if (part == "..") { ok = false; break; }
+      if (part == ".." || part.find_first_of("\\:") != std::string::npos) {
+        ok = false;
+        break;
+      }
       parts.push_back(part);
     }
     std::string joined = ok ? Join(parts, "/") : "";
@@ -208,22 +275,27 @@ void HttpServer::HandleConnection(int client) {
     if (ok) {
       std::string full;
       std::string prefix;
+      std::string root;
       if (page == "favicons") {
         if (joined.find('/') != std::string::npos) {
           ok = false;
         } else {
           full = PathJoin(favicons_dir_, joined);
           prefix = PathJoin(favicons_dir_, "");
+          root = favicons_dir_;
         }
       } else if (page == "shared") {
         // Common assets for the internal pages.
-        full = PathJoin(PathJoin(ui_dir_, "shared"), joined);
-        prefix = PathJoin(PathJoin(ui_dir_, "shared"), "");
+        root = PathJoin(ui_dir_, "shared");
+        full = PathJoin(root, joined);
+        prefix = PathJoin(root, "");
       } else {
-        full = PathJoin(PathJoin(ui_dir_, page), joined);
-        prefix = PathJoin(PathJoin(ui_dir_, page), "");
+        root = PathJoin(ui_dir_, page);
+        full = PathJoin(root, joined);
+        prefix = PathJoin(root, "");
       }
-      if (ok && StartsWith(full, prefix) && FileExists(full)) {
+      if (ok && StartsWith(full, prefix) && FileExists(full) &&
+          IsConfinedFile(root, full)) {
         if (!ReadFileBytes(full, &body)) ok = false;
         else mime = MimeTypeFor(PathExtension(full));
       } else if (ok) {

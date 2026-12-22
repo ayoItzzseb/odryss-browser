@@ -1,5 +1,43 @@
 # ODRYSS release notes
 
+## v0.9.15 — privacy, lifecycle, and updater hardening
+
+### Browser reliability and privacy
+
+* Private windows no longer write browsing history, favicon records, or global
+  download metadata. The downloads themselves remain available for the current
+  session.
+* Closing the CEF browser for a sleeping tab now preserves the tab entry and
+  its session state. A deliberate tab close during sleep still removes it.
+* Startup now restores every persisted non-private window, rather than only
+  the first window slot.
+* Permission prompt IDs are generated process-wide, preventing simultaneous
+  prompts in different windows from colliding.
+* Managed extensions are scanned at startup before Chromium receives its
+  extension load list.
+
+### Security and integrations
+
+* The embedded UI server now rejects malformed URL escapes, encoded backslashes,
+  traversal components, and paths that resolve outside their page directory.
+* Linux download-folder opening launches `xdg-open` directly instead of
+  interpolating a user-controlled path into a shell command.
+* Signal RPC requests are failed promptly when `signal-cli` exits or the
+  integration stops. A configured executable is reported available only when
+  the path is a valid executable.
+
+### Release and updater integrity
+
+* Stable and beta build versions are passed consistently into the binary,
+  package, and installer. Inno Setup receives a separate numeric Windows file
+  version, so prerelease labels do not break installer compilation.
+* Release CI verifies that the signing secret matches the public key pinned in
+  the client before signing release assets. The updater E2E suite now checks
+  that wrong hashes and filenames in `checksums.txt` are rejected. The release
+  checksum file also keeps a legacy staging-name entry so already-published
+  v0.9.13/v0.9.14 clients can update to this version.
+* Windows CI runs the headless UI regression suite in addition to native tests.
+
 ## v0.9.14 — Windows installer and updater verification
 
 ### Windows installer

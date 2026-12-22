@@ -19,7 +19,7 @@ Windows (PowerShell 5.1+):
 powershell -ExecutionPolicy Bypass -File scripts\tests\run-download-tests.ps1
 ```
 
-Linux / CI (PowerShell 7+):
+Linux / PowerShell 7+:
 
 ```bash
 pwsh -File scripts/tests/run-download-tests.ps1
@@ -51,8 +51,9 @@ Exit code 0 = all tests passed.
 | T17 | fetch_deps SQLite flow end-to-end via the local server |
 | T18 | real CDN probes (HEAD metadata, size, Accept-Ranges, ETag) |
 
-The suite runs entirely offline except `-IncludeRealCdn`. On Linux it is used
-by CI; on Windows the same commands work in Windows PowerShell 5.1.
+The suite runs entirely offline except `-IncludeRealCdn`. GitHub Actions does
+not currently invoke this bootstrap suite; on Windows the same command works
+in Windows PowerShell 5.1.
 
 ## run-update-tests.ps1 (Windows)
 
