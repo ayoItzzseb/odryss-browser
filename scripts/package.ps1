@@ -52,8 +52,8 @@ Copy-Item (Join-Path $root "assets") (Join-Path $Out "assets") -Recurse -Force
 # serve its initial internal page. Optional GPU/runtime helpers remain copied
 # when present above, but these files are required for every Windows release.
 $requiredRuntime = @("odryss.exe", "odryss.dll", "libcef.dll", "chrome_elf.dll",
-                     "icudtl.dat", "resources.pak", "snapshot_blob.bin",
-                     "v8_context_snapshot.bin", "chrome_100_percent.pak",
+                     "icudtl.dat", "resources.pak", "v8_context_snapshot.bin",
+                     "chrome_100_percent.pak",
                      "chrome_200_percent.pak", "locales\en-US.pak",
                      "ui\start\index.html")
 foreach ($f in $requiredRuntime) {

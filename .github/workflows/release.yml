@@ -215,8 +215,8 @@ jobs:
           # Package layout sanity before zipping.
           foreach ($f in @("odryss.exe", "odryss.dll", "libcef.dll",
                            "chrome_elf.dll", "icudtl.dat", "resources.pak",
-                           "snapshot_blob.bin", "v8_context_snapshot.bin",
-                           "chrome_100_percent.pak", "chrome_200_percent.pak",
+                           "v8_context_snapshot.bin", "chrome_100_percent.pak",
+                           "chrome_200_percent.pak",
                            "locales\en-US.pak", "ui\start\index.html",
                            "apply_update.ps1", "version.txt")) {
             if (-not (Test-Path (Join-Path $pkgDir $f))) {

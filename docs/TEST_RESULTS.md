@@ -18,6 +18,7 @@ The follow-up now launches that original payload from a non-ASCII install path,
 checks required CEF files, and waits for the internal chrome main-frame load
 marker.
 This new Windows gate is pending a fresh release workflow run.
+The first rerun, [workflow 51133291607](https://github.com/ayoItzzseb/odryss-browser/actions/runs/51133291607), reached packaging but stopped because the pinned CEF payload does not ship `snapshot_blob.bin`; it did not reach the installer test. That file remains copied when present but is no longer treated as required.
 
 The full Windows/CEF build, complete native suite, Inno Setup build, and installed-app updater E2E are not runnable in this sandbox: CEF, SQLite, PowerShell, Inno Setup, and a Windows toolchain are unavailable. The GitHub release workflow must pass those gates before the v0.9.15 draft is ready for review. No changes are made to the published v0.9.13 or v0.9.14 releases.
 

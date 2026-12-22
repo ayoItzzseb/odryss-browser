@@ -245,7 +245,7 @@ try {
         # the Windows UTF-8 filesystem boundary; the load marker proves more
         # than merely starting the CEF bootstrap process.
         $requiredRuntime = @("odryss.exe", "odryss.dll", "libcef.dll",
-            "chrome_elf.dll", "icudtl.dat", "resources.pak", "snapshot_blob.bin",
+            "chrome_elf.dll", "icudtl.dat", "resources.pak",
             "v8_context_snapshot.bin", "chrome_100_percent.pak",
             "chrome_200_percent.pak", "locales\en-US.pak", "ui\start\index.html")
         $missingRuntime = @($requiredRuntime | Where-Object {
