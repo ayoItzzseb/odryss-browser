@@ -11,6 +11,19 @@
 | UI dependency audit | `npm audit --audit-level=high` — 0 vulnerabilities after updating jsdom to 27.3.0. |
 | Diff validation | `git diff --check` — passed. |
 
+## Current project verification (2026-12-25)
+
+| Check | Result |
+| --- | --- |
+| UI regression suite | `cd tests/ui && npm test` — 11 passed, 0 failed. |
+| TypeScript | `npx --yes --package typescript@5.9.3 tsc --noEmit -p tsconfig.json` — exit code 0. |
+| UI dependency audit | `npm audit --audit-level=high` — 0 vulnerabilities. |
+| Windows build, native tests, and package | [Workflow 51140583022](https://github.com/ayoItzzseb/odryss-browser/actions/runs/51140583022), commit `e311176` — build and package passed; 73 native tests passed. |
+| Installed Setup/updater E2E | [Workflow 51138850997](https://github.com/ayoItzzseb/odryss-browser/actions/runs/51138850997) — failed 5 of 28 checks; see the detailed launch/rollback evidence below. |
+| Linux native build in this sandbox | Not run: CMake is unavailable, and the fetched CEF/SQLite dependencies are absent. The sandbox therefore cannot verify native Linux compilation or desktop launch. |
+
+Source review found that `MainWindow::CanClose` records an incoming close request and accepts it; it does not initiate the close. The only explicit application close calls are user-interface actions and a successful updater-install action, neither of which explains the initial pre-navigation CI close. The trigger remains unknown; Windows-version and local app/CEF logs are still needed.
+
 After the installed v0.9.15 Setup test was reported to finish without a visible
 window, review found that the earlier updater E2E replaced the installed files
 before it tested relaunch; it never launched the untouched installer payload.
@@ -27,9 +40,9 @@ The follow-up tightens updater health confirmation to require HTTP 200 from the 
 
 The run uploaded the `updater-diagnostics-v0.9.15` artifact, linked from the workflow. Its app logs show no main-frame load start, load completion, or HTTP/resource error before the close. CEF output contains a GPU-overlay `ERROR` plus OAuth-client and Aura-layer warnings, with no logged fatal error; these messages do not establish the cause of the close. The trigger remains undiagnosed pending logs from the user's Windows installation.
 
-GitHub currently reports release ID `493103073` for `v0.9.15` as `draft=false`, with `published_at=2026-12-22T17:44:41Z`; its five existing assets were last updated at 15:46 UTC, before this session. No publication or asset change was made in this task. The workflow explicitly refuses to replace assets on a published release, so the current run cannot refresh it; changing the release's published/draft state requires the user's direction.
+After the user's authorization to return it to draft, GitHub reports release ID `493103073` for `v0.9.15` as `isDraft=true`. GitHub retains the former `published_at=2026-12-22T17:44:41Z` metadata. Its five existing assets were last updated at 15:46 UTC, before this session; changing the release status did not modify them, and the user directed that they remain untouched. They have not been verified against the current tag target.
 
-Those Windows/CEF and installer tests cannot be reproduced inside this Linux sandbox. Do not treat v0.9.15 as release-ready until the launch-health gates pass and the user resolves its current published state. The published v0.9.13 and v0.9.14 releases remain untouched.
+The installed-app launch and updater health test remain failed, so do not treat v0.9.15 as release-ready until the Windows launch-health gate passes and the release assets are separately reviewed and refreshed with authorization. The published v0.9.13 and v0.9.14 releases remain untouched.
 
 ## v0.9.13 release verification
 

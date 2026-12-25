@@ -166,6 +166,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-crash.ps1
 
 ## Status
 
+The latest published release is **v0.9.14**. Repository source targets **v0.9.15**, which remains a draft and has not passed installed-Setup startup/updater testing. Windows CI observed the app window close before the chrome UI loaded; the updater rolled back rather than reporting a successful update. See the [current test record](docs/TEST_RESULTS.md).
+
 Version **0.9.14** adds a per-user Windows Setup.exe installer and an
 installer-to-updater end-to-end check in release CI. The signed portable ZIP
 remains the built-in updater package.
