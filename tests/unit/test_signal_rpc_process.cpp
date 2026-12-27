@@ -52,6 +52,57 @@ std::string CurrentExecutablePath() {
 
 }  // namespace
 
+#if defined(_WIN32)
+ODR_TEST(signal_process_launches_windows_batch_wrapper) {
+  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+  const auto directory = std::filesystem::temp_directory_path() /
+      ("odryss-signal-batch-" + std::to_string(stamp));
+  std::error_code error;
+  std::filesystem::create_directories(directory, error);
+  ODR_EXPECT(!error);
+  if (error) return;
+
+  const auto launcher = directory / "signal-cli.bat";
+  {
+    std::ofstream script(launcher, std::ios::binary);
+    script << "@echo off\r\n"
+              "set /p request=\r\n"
+              "echo %request%\r\n";
+    ODR_EXPECT(script.good());
+  }
+
+  const std::string executable = launcher.u8string();
+  ODR_EXPECT(SignalRpcProcess::IsExecutablePath(executable));
+  std::mutex mutex;
+  std::condition_variable condition;
+  bool received = false;
+  std::string response;
+  SignalRpcProcess process;
+  const bool started = process.Start(
+      executable, directory.u8string(), [&](const std::string& line) {
+        {
+          std::lock_guard<std::mutex> lock(mutex);
+          response = line;
+          received = true;
+        }
+        condition.notify_one();
+      });
+  ODR_EXPECT(started);
+  if (started) {
+    const std::string request = "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":7}";
+    ODR_EXPECT(process.WriteLine(request));
+    std::unique_lock<std::mutex> lock(mutex);
+    const bool arrived = condition.wait_for(
+        lock, std::chrono::seconds(3), [&] { return received; });
+    ODR_EXPECT(arrived);
+    if (arrived) ODR_EXPECT(response == request);
+    lock.unlock();
+    process.Stop();
+  }
+  std::filesystem::remove_all(directory, error);
+}
+#endif
+
 ODR_TEST(signal_process_rejects_invalid_launch_and_framing) {
   SignalRpcProcess process;
   ODR_EXPECT(!process.running());
