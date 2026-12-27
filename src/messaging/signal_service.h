@@ -45,6 +45,8 @@ class SignalService {
 
   SettingsService* settings_;
   std::string data_dir_;
+  // Serialize Start/Stop while keeping callbacks free to acquire mutex_.
+  std::mutex lifecycle_mutex_;
   mutable std::mutex mutex_;
   std::unique_ptr<SignalRpcProcess> process_;
   std::map<int64_t, Reply> pending_;
