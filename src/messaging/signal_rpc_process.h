@@ -6,9 +6,10 @@
 #include <string>
 #include <thread>
 
-// Owns a signal-cli JSON-RPC child process. The child is launched directly
-// (never through a command shell); stdout is delivered one bounded line at a
-// time to the callback supplied to Start().
+// Owns a signal-cli JSON-RPC child process. Executables are launched directly;
+// Windows .bat/.cmd launchers use the system command processor with guarded
+// paths and a kill-on-close Job Object. Stdout is delivered one bounded line
+// at a time to the callback supplied to Start().
 class SignalRpcProcess {
  public:
   using LineCallback = std::function<void(const std::string&)>;
@@ -35,7 +36,7 @@ class SignalRpcProcess {
 
   bool running() const;
 
-  // Finds an installed signal-cli executable, or returns an empty string.
+  // Finds an installed signal-cli executable/launcher, or returns empty.
   static std::string FindSignalCliExecutable();
   // Checks that a configured path points to a runnable executable.
   static bool IsExecutablePath(const std::string& path);
