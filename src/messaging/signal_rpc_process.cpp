@@ -589,7 +589,7 @@ void SignalRpcProcess::Stop() {
 #if defined(_WIN32)
     if (state->process != INVALID_HANDLE_VALUE) {
       DWORD exit_code = 0;
-      if (GetExitCodeProcess(state->process, &exit_code) &&
+      if (!GetExitCodeProcess(state->process, &exit_code) ||
           exit_code == STILL_ACTIVE) {
         if (state->job == INVALID_HANDLE_VALUE ||
             !TerminateJobObject(state->job, 1)) {
