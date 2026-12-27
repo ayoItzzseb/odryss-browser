@@ -303,6 +303,29 @@ test("Signal: incoming content is text, pairing stays in memory, and only text R
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(intervalCallbacks.length, 1);
 
+  // The current signal-cli JSON-RPC schema uses recipients/groupIds arrays.
+  d.getElementById("recipient").value = "+15551234567";
+  d.getElementById("message").value = "Direct test";
+  d.getElementById("send").click();
+  await new Promise((r) => setTimeout(r, 10));
+  const directSend = calls.filter((c) => c.method === "signal.call" && c.params.method === "send").at(-1);
+  assert.deepEqual(directSend.params.recipients, ["+15551234567"]);
+  assert.equal(directSend.params.message, "Direct test");
+  assert.equal("recipient" in directSend.params, false);
+
+  const groupOption = d.createElement("option");
+  groupOption.value = "group-id-base64";
+  groupOption.textContent = "Test group";
+  d.getElementById("group-list").appendChild(groupOption);
+  d.getElementById("group-list").value = groupOption.value;
+  d.getElementById("message").value = "Group test";
+  d.getElementById("send").click();
+  await new Promise((r) => setTimeout(r, 10));
+  const groupSend = calls.filter((c) => c.method === "signal.call" && c.params.method === "send").at(-1);
+  assert.deepEqual(groupSend.params.groupIds, ["group-id-base64"]);
+  assert.equal(groupSend.params.message, "Group test");
+  assert.equal("groupId" in groupSend.params, false);
+
   d.getElementById("start-link").click();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(qrText, "sgnl://linkdevice?uuid=opaque-secret");
