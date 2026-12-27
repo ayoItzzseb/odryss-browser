@@ -583,10 +583,11 @@ void SignalRpcProcess::Stop() {
       DWORD exit_code = 0;
       if (GetExitCodeProcess(state->process, &exit_code) &&
           exit_code == STILL_ACTIVE) {
-        if (state->job != INVALID_HANDLE_VALUE)
-          TerminateJobObject(state->job, 1);
-        else
+        if (state->job == INVALID_HANDLE_VALUE ||
+            !TerminateJobObject(state->job, 1)) {
+          // Keep shutdown bounded even if the job API rejects termination.
           TerminateProcess(state->process, 1);
+        }
       }
       WaitForSingleObject(state->process, INFINITE);
       CloseHandle(state->process);
