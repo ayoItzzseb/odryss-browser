@@ -16,7 +16,7 @@ namespace {
 const char* const kAllowedPages[] = {
     "chrome", "start", "settings", "history", "bookmarks",
     "downloads", "extensions", "diagnostics", "error", "favicons",
-    "suggest",
+    "suggest", "signal",
 };
 
 /// "favicons" maps outside ui/: it serves the user favicon cache.
