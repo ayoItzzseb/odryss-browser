@@ -272,7 +272,10 @@ test("Signal: incoming content is text, pairing stays in memory, and only text R
   const intervalCallbacks = [];
   const { w, d, calls } = await loadPage("signal", "signal.js", {
     "signal.status": { available: true, running: true },
-    "signal.takeMessages": [{ sender: EVIL, text: EVIL2, timestamp: 0, hasAttachments: true }],
+    "signal.takeMessages": [
+      { sender: EVIL, text: EVIL2, timestamp: 0, hasAttachments: true },
+      { sender: "Attachment sender", text: "", timestamp: 0, hasAttachments: true },
+    ],
     "signal.call": ({ method }) => method === "startLink"
       ? { deviceLinkUri: "sgnl://linkdevice?uuid=opaque-secret" }
       : {},
@@ -289,8 +292,16 @@ test("Signal: incoming content is text, pairing stays in memory, and only text R
   const messages = d.getElementById("messages");
   assert.equal(messages.querySelector(".message-meta").textContent, EVIL);
   assert.equal(messages.querySelector("p").textContent, EVIL2);
-  assert.equal(messages.querySelectorAll("small").length, 1);
+  assert.equal(messages.querySelectorAll("small").length, 2);
+  assert.equal(messages.querySelectorAll(".message")[1].querySelector("p").textContent,
+               "Attachment message");
   assertNoInjection(w, messages);
+
+  // Starting the service after page initialization must not create another
+  // polling interval.
+  d.getElementById("start-service").click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(intervalCallbacks.length, 1);
 
   d.getElementById("start-link").click();
   await new Promise((r) => setTimeout(r, 10));
