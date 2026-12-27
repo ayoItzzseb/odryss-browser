@@ -39,9 +39,17 @@ SignalService::SignalService(SettingsService* settings, std::string profile_dir)
 SignalService::~SignalService() { Stop(); }
 
 bool SignalService::Start() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (process_ && process_->running()) return true;
-  process_.reset();
+  // A stale process can have its reader thread inside OnProcessExit(). Never
+  // destroy/join that process while holding mutex_, or the callback cannot
+  // finish. Serialize lifecycle changes separately from message state.
+  std::lock_guard<std::mutex> lifecycle_lock(lifecycle_mutex_);
+  std::unique_ptr<SignalRpcProcess> stale_process;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (process_ && process_->running()) return true;
+    stale_process = std::move(process_);
+  }
+  if (stale_process) stale_process->Stop();
   if (!CreateDirRecursive(data_dir_)) return false;
 #if !defined(_WIN32)
   if (chmod(data_dir_.c_str(), S_IRWXU) != 0) return false;
@@ -58,11 +66,15 @@ bool SignalService::Start() {
                       [this] { OnProcessExit(); })) {
     return false;
   }
-  process_ = std::move(process);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    process_ = std::move(process);
+  }
   return true;
 }
 
 void SignalService::Stop() {
+  std::lock_guard<std::mutex> lifecycle_lock(lifecycle_mutex_);
   std::unique_ptr<SignalRpcProcess> process;
   std::map<int64_t, Reply> pending;
   {
