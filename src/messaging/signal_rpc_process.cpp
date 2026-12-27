@@ -104,18 +104,18 @@ bool HasCmdExpansionCharacters(const std::wstring& value) {
   // cmd.exe expands %NAME% before a batch launcher runs, even inside quotes.
   // Reject paths containing '%' rather than letting a path be reinterpreted.
   return value.find(L'%') != std::wstring::npos ||
-         value.find(L'\\r') != std::wstring::npos ||
-         value.find(L'\\n') != std::wstring::npos;
+         value.find(L'\r') != std::wstring::npos ||
+         value.find(L'\n') != std::wstring::npos;
 }
 
 std::wstring GetSystemCmdPath() {
-  std::wstring directory(MAX_PATH + 1, L'\\0');
+  std::wstring directory(MAX_PATH + 1, L'\0');
   const UINT length = GetSystemDirectoryW(
       directory.data(), static_cast<UINT>(directory.size()));
   if (length == 0 || length >= directory.size()) return std::wstring();
   directory.resize(length);
-  if (!directory.empty() && directory.back() != L'\\\\')
-    directory.push_back(L'\\\\');
+  if (!directory.empty() && directory.back() != L'\\')
+    directory.push_back(L'\\');
   directory.append(L"cmd.exe");
   return directory;
 }
@@ -316,7 +316,7 @@ bool SignalRpcProcess::Start(const std::string& executable,
   }
   std::vector<wchar_t> mutable_command_line(command_line.begin(),
                                              command_line.end());
-  mutable_command_line.push_back(L'\\0');
+  mutable_command_line.push_back(L'\0');
 
   STARTUPINFOW startup_info{};
   startup_info.cb = sizeof(startup_info);
