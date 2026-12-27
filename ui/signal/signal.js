@@ -7,7 +7,7 @@ var SignalPage;
     const byId = (id) => document.getElementById(id);
     let pairingUri = "";
     let polling = false;
-    let messagesShown = 0;
+    let pollTimer = null;
     function setError(message) {
         byId("error").textContent = message;
     }
@@ -189,7 +189,7 @@ var SignalPage;
         meta.className = "message-meta";
         meta.textContent = sender + (timestamp ? " · " + new Date(timestamp).toLocaleString() : "");
         const body = document.createElement("p");
-        body.textContent = text;
+        body.textContent = text || (attachment ? "Attachment message" : "");
         row.append(meta, body);
         if (attachment) {
             const note = document.createElement("small");
@@ -199,7 +199,6 @@ var SignalPage;
         root.appendChild(row);
         while (root.children.length > 300)
             root.removeChild(root.firstElementChild);
-        messagesShown++;
         root.scrollTop = root.scrollHeight;
     }
     async function receiveMessages() {
@@ -216,7 +215,11 @@ var SignalPage;
         polling = false;
     }
     function beginPolling() {
-        window.setInterval(() => { void receiveMessages(); }, 900);
+        // DOM startup and Start Signal can both request polling. Keep exactly one
+        // timer so repeated service starts do not accumulate background intervals.
+        if (pollTimer !== null)
+            return;
+        pollTimer = window.setInterval(() => { void receiveMessages(); }, 900);
     }
     async function sendMessage() {
         const textBox = byId("message");
@@ -257,6 +260,7 @@ var SignalPage;
             byId("service-status").textContent = "Stopped";
             byId("message-status").textContent = "";
             setError("");
+            await refreshStatus();
         });
         byId("refresh-accounts").addEventListener("click", () => void loadAccounts());
         byId("start-link").addEventListener("click", () => void startLink());

@@ -39,9 +39,17 @@ SignalService::SignalService(SettingsService* settings, std::string profile_dir)
 SignalService::~SignalService() { Stop(); }
 
 bool SignalService::Start() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (process_ && process_->running()) return true;
-  process_.reset();
+  // A stale process can have its reader thread inside OnProcessExit(). Never
+  // destroy/join that process while holding mutex_, or the callback cannot
+  // finish. Serialize lifecycle changes separately from message state.
+  std::lock_guard<std::mutex> lifecycle_lock(lifecycle_mutex_);
+  std::unique_ptr<SignalRpcProcess> stale_process;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (process_ && process_->running()) return true;
+    stale_process = std::move(process_);
+  }
+  if (stale_process) stale_process->Stop();
   if (!CreateDirRecursive(data_dir_)) return false;
 #if !defined(_WIN32)
   if (chmod(data_dir_.c_str(), S_IRWXU) != 0) return false;
@@ -58,11 +66,15 @@ bool SignalService::Start() {
                       [this] { OnProcessExit(); })) {
     return false;
   }
-  process_ = std::move(process);
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    process_ = std::move(process);
+  }
   return true;
 }
 
 void SignalService::Stop() {
+  std::lock_guard<std::mutex> lifecycle_lock(lifecycle_mutex_);
   std::unique_ptr<SignalRpcProcess> process;
   std::map<int64_t, Reply> pending;
   {
@@ -177,8 +189,12 @@ void SignalService::OnReceive(const json::ValuePtr& params) {
   if (!data || !data->IsObject()) return;
 
   const std::string text = BoundedString(data->Get("message"), kMaxMessageText);
-  if (text.empty()) return;
   const auto attachments = data->Get("attachments");
+  const bool has_attachments =
+      attachments && attachments->IsArray() && attachments->Size() > 0;
+  // Attachment-only messages are still meaningful events. Preserve them as
+  // placeholders instead of silently dropping the conversation event.
+  if (text.empty() && !has_attachments) return;
   const auto group = data->Get("groupInfo");
   auto item = json::Value::Object();
   item->Set("sender", json::MakeString(BoundedString(
@@ -194,9 +210,7 @@ void SignalService::OnReceive(const json::ValuePtr& params) {
                             group && group->IsObject()
                                 ? BoundedString(group->Get("groupId"), 512)
                                 : std::string()));
-  item->Set("hasAttachments", json::MakeBool(
-                                   attachments && attachments->IsArray() &&
-                                   attachments->Size() > 0));
+  item->Set("hasAttachments", json::MakeBool(has_attachments));
   std::lock_guard<std::mutex> lock(mutex_);
   if (messages_.size() >= kMaxQueuedMessages) messages_.erase(messages_.begin());
   messages_.push_back(std::move(item));

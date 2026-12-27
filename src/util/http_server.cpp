@@ -40,7 +40,7 @@ namespace {
 const char* const kAllowedPages[] = {
     "chrome", "start", "settings", "history", "bookmarks",
     "downloads", "extensions", "diagnostics", "error", "favicons",
-    "suggest",
+    "suggest", "signal",
 };
 
 bool PageAllowed(const std::string& name) {

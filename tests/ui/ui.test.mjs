@@ -272,7 +272,10 @@ test("Signal: incoming content is text, pairing stays in memory, and only text R
   const intervalCallbacks = [];
   const { w, d, calls } = await loadPage("signal", "signal.js", {
     "signal.status": { available: true, running: true },
-    "signal.takeMessages": [{ sender: EVIL, text: EVIL2, timestamp: 0, hasAttachments: true }],
+    "signal.takeMessages": [
+      { sender: EVIL, text: EVIL2, timestamp: 0, hasAttachments: true },
+      { sender: "Attachment sender", text: "", timestamp: 0, hasAttachments: true },
+    ],
     "signal.call": ({ method }) => method === "startLink"
       ? { deviceLinkUri: "sgnl://linkdevice?uuid=opaque-secret" }
       : {},
@@ -289,8 +292,38 @@ test("Signal: incoming content is text, pairing stays in memory, and only text R
   const messages = d.getElementById("messages");
   assert.equal(messages.querySelector(".message-meta").textContent, EVIL);
   assert.equal(messages.querySelector("p").textContent, EVIL2);
-  assert.equal(messages.querySelectorAll("small").length, 1);
+  assert.equal(messages.querySelectorAll("small").length, 2);
+  assert.equal(messages.querySelectorAll(".message")[1].querySelector("p").textContent,
+               "Attachment message");
   assertNoInjection(w, messages);
+
+  // Starting the service after page initialization must not create another
+  // polling interval.
+  d.getElementById("start-service").click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(intervalCallbacks.length, 1);
+
+  // The UI bridge accepts the CLI-style singular recipient/groupId fields;
+  // the native bridge validates and normalizes them for signal-cli JSON-RPC.
+  d.getElementById("recipient").value = "+15551234567";
+  d.getElementById("message").value = "Direct test";
+  d.getElementById("send").click();
+  await new Promise((r) => setTimeout(r, 10));
+  const directSend = calls.filter((c) => c.method === "signal.call" && c.params.method === "send").at(-1);
+  assert.equal(directSend.params.recipient, "+15551234567");
+  assert.equal(directSend.params.message, "Direct test");
+
+  const groupOption = d.createElement("option");
+  groupOption.value = "group-id-base64";
+  groupOption.textContent = "Test group";
+  d.getElementById("group-list").appendChild(groupOption);
+  d.getElementById("group-list").value = groupOption.value;
+  d.getElementById("message").value = "Group test";
+  d.getElementById("send").click();
+  await new Promise((r) => setTimeout(r, 10));
+  const groupSend = calls.filter((c) => c.method === "signal.call" && c.params.method === "send").at(-1);
+  assert.equal(groupSend.params.groupId, "group-id-base64");
+  assert.equal(groupSend.params.message, "Group test");
 
   d.getElementById("start-link").click();
   await new Promise((r) => setTimeout(r, 10));

@@ -81,11 +81,18 @@ ODR_TEST(http_server_confines_requests_to_page_roots) {
       std::filesystem::u8path(temp_name);
   const auto ui = temp / "ui";
   const auto start = ui / "start";
+  const auto signal = ui / "signal";
   const auto favicons = temp / "favicons";
   std::error_code error;
   std::filesystem::create_directories(start, error);
   ODR_EXPECT(!error);
   if (error) return;
+  std::filesystem::create_directories(signal, error);
+  ODR_EXPECT(!error);
+  if (error) {
+    std::filesystem::remove_all(temp, error);
+    return;
+  }
   std::filesystem::create_directories(favicons, error);
   ODR_EXPECT(!error);
   if (error) {
@@ -96,6 +103,11 @@ ODR_TEST(http_server_confines_requests_to_page_roots) {
   {
     std::ofstream page(start / "index.html", std::ios::binary);
     page << "safe-page";
+    ODR_EXPECT(page.good());
+  }
+  {
+    std::ofstream page(signal / "index.html", std::ios::binary);
+    page << "signal-page";
     ODR_EXPECT(page.good());
   }
   const auto outside = temp / "outside.txt";
@@ -112,6 +124,11 @@ ODR_TEST(http_server_confines_requests_to_page_roots) {
     const std::string good = Get(server.port(), "/start/index.html");
     ODR_EXPECT(good.find("HTTP/1.1 200 OK") != std::string::npos);
     ODR_EXPECT(good.find("safe-page") != std::string::npos);
+
+    // Signal is an intentionally exposed internal page, not a 404/placeholder.
+    const std::string signal_page = Get(server.port(), "/signal/index.html");
+    ODR_EXPECT(signal_page.find("HTTP/1.1 200 OK") != std::string::npos);
+    ODR_EXPECT(signal_page.find("signal-page") != std::string::npos);
 
     const std::string encoded_backslash =
         Get(server.port(), "/start/%2e%2e%5coutside.txt");

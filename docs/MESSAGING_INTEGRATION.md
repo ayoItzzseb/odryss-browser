@@ -18,9 +18,11 @@ Telegram's hosted web client and its servers remain third-party software and ser
 
 ## Signal page
 
-Choose **Signal (unofficial)** from the main menu to open the internal `odrss://signal` page. The page talks to the browser process through the ODRYSS bridge. The bridge starts `signal-cli` directly with an argument vector and does not create an HTTP or TCP listener.
+Choose **Signal (unofficial)** from the main menu to open the internal `odrss://signal` page. The page talks to the browser process through the ODRYSS bridge. ODRYSS starts the configured local launcher and connects to its JSON-RPC standard input/output; it does not create an HTTP or TCP listener.
 
-Install a compatible `signal-cli` version separately. ODRYSS searches `PATH` for `signal-cli` (or `signal-cli.exe` on Windows). You can also set its executable path in **Settings → Signal integration**. The child is started as `signal-cli --data-dir <profile>/apps/signal-cli jsonRpc`. On POSIX systems, ODRYSS sets the data directory permissions to owner-only (`0700`). On Windows, the folder uses the profile directory's inherited ACLs.
+Install a compatible `signal-cli` distribution separately. On Windows, the JVM distribution normally provides `bin\signal-cli.bat`; ODRYSS accepts `.exe`, `.bat`, and `.cmd` launchers. Batch launchers are invoked through the Windows system `cmd.exe` with delayed expansion disabled, and the launcher/data paths are quoted. Because `cmd.exe` expands percent-delimited variables before running a batch file, configured batch-launcher paths and the ODRYSS profile path must not contain `%`. ODRYSS searches `PATH` for `signal-cli.exe` and then `signal-cli.bat` on Windows. You can also set the full path in **Settings → Signal integration**. The child is started with `--data-dir <profile>/apps/signal-cli jsonRpc`. Windows launchers are placed in a kill-on-close Job Object so the JVM child is terminated when ODRYSS stops the service. On POSIX systems, ODRYSS sets the data directory permissions to owner-only (`0700`). On Windows, the folder uses the profile directory's inherited ACLs.
+
+The current upstream `signal-cli` 0.14.x JVM distribution requires Java 25 or later. Check the release notes for the exact requirement of the version you install: [signal-cli](https://github.com/AsamK/signal-cli).
 
 The current page supports these operations:
 
