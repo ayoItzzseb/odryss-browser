@@ -89,7 +89,7 @@ ODR_TEST(signal_process_launches_windows_batch_wrapper) {
       });
   ODR_EXPECT(started);
   if (started) {
-    const std::string request = "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":7}";
+    const std::string request = "{\"jsonrpc\":\"2.0\",\"id\":7}";
     ODR_EXPECT(process.WriteLine(request));
     std::unique_lock<std::mutex> lock(mutex);
     const bool arrived = condition.wait_for(
