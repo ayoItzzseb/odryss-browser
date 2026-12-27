@@ -23,7 +23,7 @@ namespace SignalPage {
 
   let pairingUri = "";
   let polling = false;
-  let messagesShown = 0;
+  let pollTimer: number | null = null;
 
   function setError(message: string): void {
     byId<HTMLParagraphElement>("error").textContent = message;
@@ -208,7 +208,7 @@ namespace SignalPage {
     meta.className = "message-meta";
     meta.textContent = sender + (timestamp ? " · " + new Date(timestamp).toLocaleString() : "");
     const body = document.createElement("p");
-    body.textContent = text;
+    body.textContent = text || (attachment ? "Attachment message" : "");
     row.append(meta, body);
     if (attachment) {
       const note = document.createElement("small");
@@ -217,7 +217,6 @@ namespace SignalPage {
     }
     root.appendChild(row);
     while (root.children.length > 300) root.removeChild(root.firstElementChild!);
-    messagesShown++;
     root.scrollTop = root.scrollHeight;
   }
 
@@ -235,7 +234,10 @@ namespace SignalPage {
   }
 
   function beginPolling(): void {
-    window.setInterval(() => { void receiveMessages(); }, 900);
+    // DOM startup and Start Signal can both request polling. Keep exactly one
+    // timer so repeated service starts do not accumulate background intervals.
+    if (pollTimer !== null) return;
+    pollTimer = window.setInterval(() => { void receiveMessages(); }, 900);
   }
 
   async function sendMessage(): Promise<void> {
@@ -275,6 +277,7 @@ namespace SignalPage {
       byId<HTMLSpanElement>("service-status").textContent = "Stopped";
       byId<HTMLSpanElement>("message-status").textContent = "";
       setError("");
+      await refreshStatus();
     });
     byId<HTMLButtonElement>("refresh-accounts").addEventListener("click", () => void loadAccounts());
     byId<HTMLButtonElement>("start-link").addEventListener("click", () => void startLink());
