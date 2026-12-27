@@ -324,26 +324,33 @@ bool SignalRpcProcess::Start(const std::string& executable,
   startup_info.hStdInput = child_stdin_read;
   startup_info.hStdOutput = child_stdout_write;
   startup_info.hStdError = child_stderr;
-  HANDLE job = CreateJobObjectW(nullptr, nullptr);
-  if (job == nullptr) {
-    CloseHandle(child_stdin_read);
-    CloseHandle(parent_stdin_write);
-    CloseHandle(parent_stdout_read);
-    CloseHandle(child_stdout_write);
-    CloseHandle(child_stderr);
-    return false;
-  }
-  JOBOBJECT_EXTENDED_LIMIT_INFORMATION job_limits{};
-  job_limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation,
-                               &job_limits, sizeof(job_limits))) {
-    CloseHandle(job);
-    CloseHandle(child_stdin_read);
-    CloseHandle(parent_stdin_write);
-    CloseHandle(parent_stdout_read);
-    CloseHandle(child_stdout_write);
-    CloseHandle(child_stderr);
-    return false;
+  // A direct .exe is itself the complete child process and can be reaped
+  // normally. A batch launcher may spawn java.exe, so it must be placed in a
+  // kill-on-close job to keep the JVM lifetime tied to ODRYSS.
+  HANDLE job = INVALID_HANDLE_VALUE;
+  if (batch_launcher) {
+    job = CreateJobObjectW(nullptr, nullptr);
+    if (job == nullptr) {
+      CloseHandle(child_stdin_read);
+      CloseHandle(parent_stdin_write);
+      CloseHandle(parent_stdout_read);
+      CloseHandle(child_stdout_write);
+      CloseHandle(child_stderr);
+      return false;
+    }
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION job_limits{};
+    job_limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+                                 &job_limits, sizeof(job_limits))) {
+      CloseHandle(job);
+      CloseHandle(child_stdin_read);
+      CloseHandle(parent_stdin_write);
+      CloseHandle(parent_stdout_read);
+      CloseHandle(child_stdout_write);
+      CloseHandle(child_stderr);
+      return false;
+    }
   }
 
   PROCESS_INFORMATION process_info{};
@@ -356,18 +363,19 @@ bool SignalRpcProcess::Start(const std::string& executable,
   CloseHandle(child_stdout_write);
   CloseHandle(child_stderr);
   if (!created) {
-    CloseHandle(job);
+    if (job != INVALID_HANDLE_VALUE) CloseHandle(job);
     CloseHandle(parent_stdin_write);
     CloseHandle(parent_stdout_read);
     return false;
   }
-  if (!AssignProcessToJobObject(job, process_info.hProcess) ||
+  if ((job != INVALID_HANDLE_VALUE &&
+       !AssignProcessToJobObject(job, process_info.hProcess)) ||
       ResumeThread(process_info.hThread) == static_cast<DWORD>(-1)) {
     TerminateProcess(process_info.hProcess, 1);
     WaitForSingleObject(process_info.hProcess, INFINITE);
     CloseHandle(process_info.hThread);
     CloseHandle(process_info.hProcess);
-    CloseHandle(job);
+    if (job != INVALID_HANDLE_VALUE) CloseHandle(job);
     CloseHandle(parent_stdin_write);
     CloseHandle(parent_stdout_read);
     return false;
