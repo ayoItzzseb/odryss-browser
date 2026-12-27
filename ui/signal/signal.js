@@ -237,10 +237,9 @@ var SignalPage;
         setError("");
         byId("message-status").textContent = "Sending…";
         try {
-            // signal-cli's current JSON-RPC API expects plural recipient fields.
             const params = requestParams(groupId
-                ? { groupIds: [groupId], message }
-                : { recipients: [recipient], message });
+                ? { groupId, message }
+                : { recipient, message });
             await rpc("send", params);
             addMessage("You", message, Date.now(), false, true);
             textBox.value = "";
