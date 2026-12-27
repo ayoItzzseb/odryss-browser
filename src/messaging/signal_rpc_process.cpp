@@ -324,7 +324,6 @@ bool SignalRpcProcess::Start(const std::string& executable,
   startup_info.hStdInput = child_stdin_read;
   startup_info.hStdOutput = child_stdout_write;
   startup_info.hStdError = child_stderr;
-  PROCESS_INFORMATION process_info{};
   HANDLE job = CreateJobObjectW(nullptr, nullptr);
   if (job == nullptr) {
     CloseHandle(child_stdin_read);
