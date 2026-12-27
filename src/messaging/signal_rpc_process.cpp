@@ -87,10 +87,37 @@ std::wstring QuoteWindowsArgument(const std::wstring& argument) {
   return quoted;
 }
 
-bool IsSignalCliExe(const std::wstring& path) {
+bool IsBatchLauncher(const std::wstring& path) {
   if (path.size() < 4) return false;
   const std::wstring suffix = path.substr(path.size() - 4);
-  return _wcsicmp(suffix.c_str(), L".exe") == 0;
+  return _wcsicmp(suffix.c_str(), L".bat") == 0 ||
+         _wcsicmp(suffix.c_str(), L".cmd") == 0;
+}
+
+bool IsSignalCliLauncher(const std::wstring& path) {
+  if (path.size() < 4) return false;
+  const std::wstring suffix = path.substr(path.size() - 4);
+  return _wcsicmp(suffix.c_str(), L".exe") == 0 || IsBatchLauncher(path);
+}
+
+bool HasCmdExpansionCharacters(const std::wstring& value) {
+  // cmd.exe expands %NAME% before a batch launcher runs, even inside quotes.
+  // Reject paths containing '%' rather than letting a path be reinterpreted.
+  return value.find(L'%') != std::wstring::npos ||
+         value.find(L'\\r') != std::wstring::npos ||
+         value.find(L'\\n') != std::wstring::npos;
+}
+
+std::wstring GetSystemCmdPath() {
+  std::wstring directory(MAX_PATH + 1, L'\\0');
+  const UINT length = GetSystemDirectoryW(
+      directory.data(), static_cast<UINT>(directory.size()));
+  if (length == 0 || length >= directory.size()) return std::wstring();
+  directory.resize(length);
+  if (!directory.empty() && directory.back() != L'\\\\')
+    directory.push_back(L'\\\\');
+  directory.append(L"cmd.exe");
+  return directory;
 }
 
 bool IsRegularFile(const std::wstring& path) {
@@ -179,6 +206,7 @@ struct SignalRpcProcess::State {
   HANDLE stdin_write = INVALID_HANDLE_VALUE;
   HANDLE stdout_read = INVALID_HANDLE_VALUE;
   HANDLE process = INVALID_HANDLE_VALUE;
+  HANDLE job = INVALID_HANDLE_VALUE;
 #else
   int stdin_write = -1;
   int stdout_read = -1;
@@ -207,7 +235,14 @@ bool SignalRpcProcess::Start(const std::string& executable,
   const std::wstring wide_executable = Utf8ToWide(executable);
   const std::wstring wide_data_dir = Utf8ToWide(data_dir);
   if (wide_executable.empty() || (!data_dir.empty() && wide_data_dir.empty()) ||
-      !IsSignalCliExe(wide_executable)) {
+      !IsSignalCliLauncher(wide_executable) ||
+      !IsRegularFile(wide_executable)) {
+    return false;
+  }
+  const bool batch_launcher = IsBatchLauncher(wide_executable);
+  if (batch_launcher &&
+      (HasCmdExpansionCharacters(wide_executable) ||
+       HasCmdExpansionCharacters(wide_data_dir))) {
     return false;
   }
 
@@ -252,13 +287,36 @@ bool SignalRpcProcess::Start(const std::string& executable,
     return false;
   }
 
-  std::wstring command_line = QuoteWindowsArgument(wide_executable);
-  command_line.append(L" --data-dir ");
-  command_line.append(QuoteWindowsArgument(wide_data_dir));
-  command_line.append(L" jsonRpc");
+  std::wstring application = wide_executable;
+  std::wstring command_line;
+  if (batch_launcher) {
+    // The upstream JVM package uses signal-cli.bat. A batch file must be
+    // launched by cmd.exe; /d disables AutoRun and delayed expansion remains
+    // off. The executable and data paths are quoted, and '%' is rejected above.
+    application = GetSystemCmdPath();
+    if (application.empty()) {
+      CloseHandle(child_stdin_read);
+      CloseHandle(parent_stdin_write);
+      CloseHandle(parent_stdout_read);
+      CloseHandle(child_stdout_write);
+      CloseHandle(child_stderr);
+      return false;
+    }
+    command_line = QuoteWindowsArgument(application);
+    command_line.append(L" /d /s /c \"");
+    command_line.append(QuoteWindowsArgument(wide_executable));
+    command_line.append(L" --data-dir ");
+    command_line.append(QuoteWindowsArgument(wide_data_dir));
+    command_line.append(L" jsonRpc\"");
+  } else {
+    command_line = QuoteWindowsArgument(wide_executable);
+    command_line.append(L" --data-dir ");
+    command_line.append(QuoteWindowsArgument(wide_data_dir));
+    command_line.append(L" jsonRpc");
+  }
   std::vector<wchar_t> mutable_command_line(command_line.begin(),
                                              command_line.end());
-  mutable_command_line.push_back(L'\0');
+  mutable_command_line.push_back(L'\\0');
 
   STARTUPINFOW startup_info{};
   startup_info.cb = sizeof(startup_info);
@@ -267,14 +325,50 @@ bool SignalRpcProcess::Start(const std::string& executable,
   startup_info.hStdOutput = child_stdout_write;
   startup_info.hStdError = child_stderr;
   PROCESS_INFORMATION process_info{};
+  HANDLE job = CreateJobObjectW(nullptr, nullptr);
+  if (job == nullptr) {
+    CloseHandle(child_stdin_read);
+    CloseHandle(parent_stdin_write);
+    CloseHandle(parent_stdout_read);
+    CloseHandle(child_stdout_write);
+    CloseHandle(child_stderr);
+    return false;
+  }
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION job_limits{};
+  job_limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+  if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+                               &job_limits, sizeof(job_limits))) {
+    CloseHandle(job);
+    CloseHandle(child_stdin_read);
+    CloseHandle(parent_stdin_write);
+    CloseHandle(parent_stdout_read);
+    CloseHandle(child_stdout_write);
+    CloseHandle(child_stderr);
+    return false;
+  }
+
+  PROCESS_INFORMATION process_info{};
   const BOOL created = CreateProcessW(
-      wide_executable.c_str(), mutable_command_line.data(), nullptr, nullptr,
-      TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup_info, &process_info);
+      application.c_str(), mutable_command_line.data(), nullptr, nullptr,
+      TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr,
+      &startup_info, &process_info);
 
   CloseHandle(child_stdin_read);
   CloseHandle(child_stdout_write);
   CloseHandle(child_stderr);
   if (!created) {
+    CloseHandle(job);
+    CloseHandle(parent_stdin_write);
+    CloseHandle(parent_stdout_read);
+    return false;
+  }
+  if (!AssignProcessToJobObject(job, process_info.hProcess) ||
+      ResumeThread(process_info.hThread) == static_cast<DWORD>(-1)) {
+    TerminateProcess(process_info.hProcess, 1);
+    WaitForSingleObject(process_info.hProcess, INFINITE);
+    CloseHandle(process_info.hThread);
+    CloseHandle(process_info.hProcess);
+    CloseHandle(job);
     CloseHandle(parent_stdin_write);
     CloseHandle(parent_stdout_read);
     return false;
@@ -286,6 +380,7 @@ bool SignalRpcProcess::Start(const std::string& executable,
   state->stdin_write = parent_stdin_write;
   state->stdout_read = parent_stdout_read;
   state->process = process_info.hProcess;
+  state->job = job;
   state->is_running.store(true, std::memory_order_release);
   std::thread reader;
   try {
@@ -294,7 +389,13 @@ bool SignalRpcProcess::Start(const std::string& executable,
     state->is_running.store(false, std::memory_order_release);
     CloseHandle(state->stdin_write);
     CloseHandle(state->stdout_read);
-    TerminateProcess(state->process, 1);
+    if (state->job != INVALID_HANDLE_VALUE) {
+      TerminateJobObject(state->job, 1);
+      CloseHandle(state->job);
+      state->job = INVALID_HANDLE_VALUE;
+    } else {
+      TerminateProcess(state->process, 1);
+    }
     WaitForSingleObject(state->process, INFINITE);
     CloseHandle(state->process);
     return false;
@@ -483,11 +584,18 @@ void SignalRpcProcess::Stop() {
       DWORD exit_code = 0;
       if (GetExitCodeProcess(state->process, &exit_code) &&
           exit_code == STILL_ACTIVE) {
-        TerminateProcess(state->process, 1);
+        if (state->job != INVALID_HANDLE_VALUE)
+          TerminateJobObject(state->job, 1);
+        else
+          TerminateProcess(state->process, 1);
       }
       WaitForSingleObject(state->process, INFINITE);
       CloseHandle(state->process);
       state->process = INVALID_HANDLE_VALUE;
+      if (state->job != INVALID_HANDLE_VALUE) {
+        CloseHandle(state->job);
+        state->job = INVALID_HANDLE_VALUE;
+      }
     }
 #else
     if (state->process > 0) {
@@ -612,8 +720,10 @@ std::string SignalRpcProcess::FindSignalCliExecutable() {
 #if defined(_WIN32)
   const std::wstring explicit_path =
       GetWideEnvironmentVariable(L"ODRYSS_SIGNAL_CLI");
-  if (!explicit_path.empty() && IsSignalCliExe(explicit_path) &&
-      IsRegularFile(explicit_path)) {
+  if (!explicit_path.empty() && IsSignalCliLauncher(explicit_path) &&
+      IsRegularFile(explicit_path) &&
+      (!IsBatchLauncher(explicit_path) ||
+       !HasCmdExpansionCharacters(explicit_path))) {
     return WideToUtf8(explicit_path);
   }
 
@@ -632,8 +742,13 @@ std::string SignalRpcProcess::FindSignalCliExecutable() {
       if (directory.back() != L'\\' && directory.back() != L'/') {
         directory.push_back(L'\\');
       }
-      const std::wstring candidate = directory + L"signal-cli.exe";
-      if (IsRegularFile(candidate)) return WideToUtf8(candidate);
+      const std::wstring exe_candidate = directory + L"signal-cli.exe";
+      if (IsRegularFile(exe_candidate)) return WideToUtf8(exe_candidate);
+      const std::wstring batch_candidate = directory + L"signal-cli.bat";
+      if (IsRegularFile(batch_candidate) &&
+          !HasCmdExpansionCharacters(batch_candidate)) {
+        return WideToUtf8(batch_candidate);
+      }
     }
     if (separator == std::wstring::npos) break;
     start = separator + 1;
@@ -673,8 +788,10 @@ bool SignalRpcProcess::IsExecutablePath(const std::string& path) {
   if (path.empty() || path.find('\0') != std::string::npos) return false;
 #if defined(_WIN32)
   const std::wstring wide_path = Utf8ToWide(path);
-  return !wide_path.empty() && IsSignalCliExe(wide_path) &&
-         IsRegularFile(wide_path);
+  return !wide_path.empty() && IsSignalCliLauncher(wide_path) &&
+         IsRegularFile(wide_path) &&
+         (!IsBatchLauncher(wide_path) ||
+          !HasCmdExpansionCharacters(wide_path));
 #else
   return IsExecutableFile(path);
 #endif
