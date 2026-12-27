@@ -177,8 +177,12 @@ void SignalService::OnReceive(const json::ValuePtr& params) {
   if (!data || !data->IsObject()) return;
 
   const std::string text = BoundedString(data->Get("message"), kMaxMessageText);
-  if (text.empty()) return;
   const auto attachments = data->Get("attachments");
+  const bool has_attachments =
+      attachments && attachments->IsArray() && attachments->Size() > 0;
+  // Attachment-only messages are still meaningful events. Preserve them as
+  // placeholders instead of silently dropping the conversation event.
+  if (text.empty() && !has_attachments) return;
   const auto group = data->Get("groupInfo");
   auto item = json::Value::Object();
   item->Set("sender", json::MakeString(BoundedString(
@@ -194,9 +198,7 @@ void SignalService::OnReceive(const json::ValuePtr& params) {
                             group && group->IsObject()
                                 ? BoundedString(group->Get("groupId"), 512)
                                 : std::string()));
-  item->Set("hasAttachments", json::MakeBool(
-                                   attachments && attachments->IsArray() &&
-                                   attachments->Size() > 0));
+  item->Set("hasAttachments", json::MakeBool(has_attachments));
   std::lock_guard<std::mutex> lock(mutex_);
   if (messages_.size() >= kMaxQueuedMessages) messages_.erase(messages_.begin());
   messages_.push_back(std::move(item));
